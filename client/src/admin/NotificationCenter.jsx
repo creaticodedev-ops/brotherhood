@@ -12,6 +12,12 @@ const Summary = ({ item, t, a, locale }) => (
   <span className="adm-note-meta">
     {item.kind === 'partnership' ? (
       <span>{a('notifications.partnershipMeta')}</span>
+    ) : item.kind === 'merch_order' ? (
+      <>
+        <span>{a('notifications.merchMeta')}</span>
+        {item.detail ? <span dir="ltr">{item.detail}</span> : null}
+        {item.amount ? <span dir="ltr">{formatMoney(item.amount, locale, item.currency)}</span> : null}
+      </>
     ) : item.offer === 'membership' || item.duration === 'join' ? (
       <span>{a('overview.membership')}</span>
     ) : (
@@ -80,7 +86,15 @@ export const NotificationPanel = ({ open, center, onClose, onOpenApplication, on
                       <BellIcon />
                     </span>
                     <span className="adm-note-text">
-                      <span className="adm-note-title">{a(item.kind === 'partnership' ? 'notifications.newPartnership' : 'notifications.newApplication')}</span>
+                      <span className="adm-note-title">
+                        {a(
+                          item.kind === 'partnership'
+                            ? 'notifications.newPartnership'
+                            : item.kind === 'merch_order'
+                              ? 'notifications.newMerchOrder'
+                              : 'notifications.newApplication',
+                        )}
+                      </span>
                       <strong dir="auto">{item.name}</strong>
                       <Summary item={item} t={t} a={a} locale={locale} />
                       <time dateTime={item.createdAt}>
@@ -135,7 +149,15 @@ const Toast = ({ toast, onOpen, onDismiss }) => {
         <BellIcon />
       </span>
       <div className="adm-toast-text">
-        <p className="adm-note-title">{a(item.kind === 'partnership' ? 'notifications.newPartnership' : 'notifications.newApplication')}</p>
+        <p className="adm-note-title">
+          {a(
+            item.kind === 'partnership'
+              ? 'notifications.newPartnership'
+              : item.kind === 'merch_order'
+                ? 'notifications.newMerchOrder'
+                : 'notifications.newApplication',
+          )}
+        </p>
         <strong dir="auto">{item.name}</strong>
         <Summary item={item} t={t} a={a} locale={locale} />
         <time dateTime={item.createdAt}>{formatClock(item.createdAt, locale)}</time>

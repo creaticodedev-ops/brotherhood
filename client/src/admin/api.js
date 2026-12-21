@@ -219,4 +219,52 @@ export const adminApi = {
   sponsorshipRequests: (status, signal) => request(`/sponsorship/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`, { signal }),
   sponsorshipRequest: (id, signal) => request(`/sponsorship/requests/${encodeURIComponent(id)}`, { signal }),
   saveSponsorshipRequest: (id, body) => request(`/sponsorship/requests/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  merchSummary: (signal) => request('/merch/summary', { signal }),
+  merchProducts: (signal) => request('/merch/products', { signal }),
+  saveMerchProduct: (product) =>
+    request(product.id ? `/merch/products/${encodeURIComponent(product.id)}` : '/merch/products', {
+      method: product.id ? 'PATCH' : 'POST',
+      body: product,
+    }),
+  duplicateMerchProduct: (id) => request(`/merch/products/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: {} }),
+  deleteMerchProduct: (id) => request(`/merch/products/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  merchCollections: (signal) => request('/merch/collections', { signal }),
+  saveMerchCollection: (collection) =>
+    request(collection.id ? `/merch/collections/${encodeURIComponent(collection.id)}` : '/merch/collections', {
+      method: collection.id ? 'PATCH' : 'POST',
+      body: collection,
+    }),
+  deleteMerchCollection: (id) => request(`/merch/collections/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  merchInventory: (signal) => request('/merch/inventory', { signal }),
+  adjustMerchInventory: (body) => request('/merch/inventory/adjust', { method: 'POST', body }),
+  merchMovements: (productId, signal) =>
+    request(`/merch/inventory/movements${productId ? `?productId=${encodeURIComponent(productId)}` : ''}`, { signal }),
+  merchOrders: (params = {}, signal) => request(`/merch/orders?${new URLSearchParams(Object.entries(params).filter(([, value]) => value))}`, { signal }),
+  merchOrder: (id, signal) => request(`/merch/orders/${encodeURIComponent(id)}`, { signal }),
+  updateMerchOrder: (id, body) => request(`/merch/orders/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  merchSettings: (signal) => request('/merch/settings', { signal }),
+  saveMerchSettings: (body) => request('/merch/settings', { method: 'PUT', body }),
+  uploadMerchMedia: (blob, onProgress) =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', '/api/admin/merch/media')
+      xhr.withCredentials = true
+      xhr.setRequestHeader('content-type', blob.type)
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress?.(event.loaded / event.total)
+      }
+      xhr.onload = () => {
+        let data = {}
+        try {
+          data = JSON.parse(xhr.responseText || '{}')
+        } catch {
+          data = {}
+        }
+        if (xhr.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data)
+        else reject(Object.assign(new Error(data.error || `HTTP ${xhr.status}`), { status: xhr.status, body: data }))
+      }
+      xhr.onerror = () => reject(Object.assign(new Error('network'), { status: 0, body: {} }))
+      xhr.send(blob)
+    }),
 }

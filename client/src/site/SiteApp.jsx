@@ -13,8 +13,9 @@ import '../styles/touch-forms.css'
 const Join = lazy(() => import('./Join').then((module) => ({ default: module.Join })))
 const Finalize = lazy(() => import('./Finalize').then((module) => ({ default: module.Finalize })))
 const Sponsorship = lazy(() => import('./Sponsorship').then((module) => ({ default: module.Sponsorship })))
+const Merchandising = lazy(() => import('./Merchandising').then((module) => ({ default: module.Merchandising })))
 
-const OPEN_DURING_LAUNCH = new Set(['recruit', 'join', 'privacy', 'finalize', 'sponsorship'])
+const OPEN_DURING_LAUNCH = new Set(['recruit', 'join', 'privacy', 'finalize', 'sponsorship', 'merchandising'])
 
 const match = (pathname) => {
   const path = pathname.replace(/\/+$/, '') || '/'
@@ -25,6 +26,7 @@ const match = (pathname) => {
   if (path === '/creative') return { name: 'creative', path }
   if (path === '/social') return { name: 'social', path }
   if (path === '/sponsorship') return { name: 'sponsorship', path }
+  if (path === '/merchandising') return { name: 'merchandising', path }
   if (path === '/join') return { name: 'join', path }
   if (path === '/recruit') return { name: 'recruit', path }
   if (path === '/privacy') return { name: 'privacy', path }
@@ -32,6 +34,8 @@ const match = (pathname) => {
   if (legacyDossier) return { name: 'sponsorship', path: `/sponsorship/${legacyDossier[1]}`, slug: legacyDossier[1], redirect: `/sponsorship/${legacyDossier[1]}` }
   const dossier = path.match(/^\/sponsorship\/([a-z0-9-]+)$/)
   if (dossier) return { name: 'sponsorship', path, slug: dossier[1] }
+  const merchProduct = path.match(/^\/merchandising\/([a-z0-9-]+)$/)
+  if (merchProduct) return { name: 'merchandising', path, slug: merchProduct[1] }
   const finalize = path.match(/^\/finalize\/([A-Za-z0-9_-]{20,80})$/)
   if (finalize) return { name: 'finalize', path, token: finalize[1] }
   const event = path.match(/^\/events\/([a-z0-9-]+)$/)
@@ -84,6 +88,13 @@ export const SiteApp = () => {
     page = (
       <Suspense fallback={<div className="page-loading" role="status" aria-label={pack.a11y.loading} />}>
         <Sponsorship focusSlug={route.slug || null} />
+      </Suspense>
+    )
+  }
+  if (route.name === 'merchandising') {
+    page = (
+      <Suspense fallback={<div className="page-loading" role="status" aria-label={pack.a11y.loading} />}>
+        <Merchandising slug={route.slug || null} />
       </Suspense>
     )
   }

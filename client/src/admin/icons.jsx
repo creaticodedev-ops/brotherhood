@@ -160,6 +160,13 @@ export const SponsorshipIcon = () => (
   </Icon>
 )
 
+export const MerchIcon = () => (
+  <Icon>
+    <path d="M3.5 6.5h11l-1 8.5H4.5z" />
+    <path d="M6.5 6.5V5a2.5 2.5 0 0 1 5 0v1.5" />
+  </Icon>
+)
+
 export const EventIcon = () => (
   <Icon>
     <rect x="3" y="3.5" width="12" height="11" rx="2" />

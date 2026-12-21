@@ -12,7 +12,8 @@ import { TeamDesk } from './TeamDesk'
 import { formatCount } from './format'
 import { ContentDesk } from './ContentDesk'
 import { EventDesk } from './EventDesk'
-import { ApplicationsIcon, BellIcon, CalendarIcon, CloseIcon, ContentIcon, EventIcon, ExternalIcon, JournalIcon, LogoutIcon, MenuIcon, MissionIcon, OverviewIcon, SettingsIcon, SponsorshipIcon, TeamIcon, WalletIcon } from './icons'
+import { ApplicationsIcon, BellIcon, CalendarIcon, CloseIcon, ContentIcon, EventIcon, ExternalIcon, JournalIcon, LogoutIcon, MenuIcon, MerchIcon, MissionIcon, OverviewIcon, SettingsIcon, SponsorshipIcon, TeamIcon, WalletIcon } from './icons'
+import { MerchDesk } from './MerchDesk'
 import { SponsorshipDesk } from './SponsorshipDesk'
 import { NotificationPanel, Toasts } from './NotificationCenter'
 import { useOpsCopy } from './opsCopy'
@@ -35,6 +36,7 @@ const VIEW_PATHS = {
   audit: '/admin/audit',
   content: '/admin/content',
   sponsorship: '/admin/sponsorship',
+  merch: '/admin/merch',
   registration: '/admin/registration',
   events: '/admin/events',
   settings: '/admin/settings',
@@ -152,7 +154,7 @@ export const Dashboard = ({ onLogout }) => {
       setToasts((list) => [{ id: data.notification.id, notification: data.notification }, ...list.filter((item) => item.id !== data.notification.id)])
       setFresh((set) => new Set(set).add(data.application.id))
       refresh()
-    } else if (type === 'partnership') {
+    } else if (type === 'partnership' || type === 'merch_order') {
       addNotification(data.notification)
       setToasts((list) => [{ id: data.notification.id, notification: data.notification }, ...list.filter((item) => item.id !== data.notification.id)])
       refresh()
@@ -183,7 +185,11 @@ export const Dashboard = ({ onLogout }) => {
         navigate({ view: 'sponsorship', intent: { requestId: item.partnershipRequest, tab: 'requests', key: Date.now() } })
         return
       }
-      if (item?.registration) navigate({ view: route.view === 'sponsorship' ? 'applications' : route.view, id: item.registration })
+      if (item?.kind === 'merch_order') {
+        navigate({ view: 'merch', intent: { orderId: item.merchOrder, tab: 'orders', key: Date.now() } })
+        return
+      }
+      if (item?.registration) navigate({ view: route.view === 'sponsorship' || route.view === 'merch' ? 'applications' : route.view, id: item.registration })
     },
     [navigate, route.view],
   )
@@ -211,10 +217,25 @@ export const Dashboard = ({ onLogout }) => {
     audit: permit('audit.read'),
     content: permit('content.manage'),
     sponsorship: permit('sponsorship.manage'),
+    merch:
+      permit('merch.products') ||
+      permit('merch.collections') ||
+      permit('merch.orders') ||
+      permit('merch.inventory') ||
+      permit('merch.finance') ||
+      permit('merch.settings') ||
+      permit('merch.analytics'),
     settings: superAdmin,
     registration: permit('registration.manage'),
     events: permit('events.manage') || permit('events.operate'),
-    notifications: permit('recruitment.review') || permit('recruitment.decide') || permit('members.read') || permit('sponsorship.manage'),
+    notifications:
+      permit('recruitment.review') ||
+      permit('recruitment.decide') ||
+      permit('members.read') ||
+      permit('sponsorship.manage') ||
+      permit('merch.orders') ||
+      permit('merch.products') ||
+      permit('merch.analytics'),
   }
 
   const navLink = (view, Icon, extra = null) => (
@@ -272,9 +293,10 @@ export const Dashboard = ({ onLogout }) => {
               {unread ? <span className="adm-count is-alert">{formatCount(unread, locale)}</span> : null}
             </button>
           ) : null}
-          {show.content || show.sponsorship || show.registration || show.events ? <p className="adm-nav-group">{a('nav.groupSite')}</p> : null}
+          {show.content || show.sponsorship || show.merch || show.registration || show.events ? <p className="adm-nav-group">{a('nav.groupSite')}</p> : null}
           {show.content ? navLink('content', ContentIcon) : null}
           {show.sponsorship ? navLink('sponsorship', SponsorshipIcon) : null}
+          {show.merch ? navLink('merch', MerchIcon) : null}
           {show.registration ? navLink('registration', CalendarIcon) : null}
           {show.events ? navLink('events', EventIcon) : null}
           {show.team || show.audit || show.settings ? <p className="adm-nav-group">{a('nav.groupAdmin')}</p> : null}
@@ -376,6 +398,8 @@ export const Dashboard = ({ onLogout }) => {
             <ContentDesk key={route.intent?.key} intent={route.intent} />
           ) : route.view === 'sponsorship' ? (
             <SponsorshipDesk key={route.intent?.key} intent={route.intent} canManage={permit('sponsorship.manage')} />
+          ) : route.view === 'merch' ? (
+            <MerchDesk key={route.intent?.key} intent={route.intent} can={permit} />
           ) : route.view === 'applications' ? (
             <Applications
               version={version}

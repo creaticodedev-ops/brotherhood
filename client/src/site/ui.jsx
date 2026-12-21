@@ -41,6 +41,7 @@ const NAV = [
   ['/activities', 'activities'],
   ['/creative', 'creative'],
   ['/sponsorship', 'sponsorship'],
+  ['/merchandising', 'merchandising'],
   ['/social', 'social'],
 ]
 

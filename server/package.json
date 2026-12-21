@@ -15,5 +15,8 @@
     "libphonenumber-js": "^1.13.14",
     "mongoose": "^8.16.0",
     "nodemailer": "^10.0.15"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.4.3"
   }
 }

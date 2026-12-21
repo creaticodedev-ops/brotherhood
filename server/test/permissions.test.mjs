@@ -19,6 +19,8 @@ test('staff can receive the operational permissions they had before, never the a
     'finance.approve',
     'events.operate',
     'sponsorship.requests',
+    'merch.orders',
+    'merch.inventory',
   ])
   ADMIN_ONLY_PERMISSIONS.forEach((permission) => assert.equal(grantableFor('staff').includes(permission), false))
   assert.deepEqual(grantableFor('admin'), ALL_PERMISSIONS)

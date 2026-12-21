@@ -7,6 +7,7 @@ import { Story } from '../models/Story.js'
 import { storiesAdminRouter } from './storiesAdmin.js'
 import { eventsAdminRouter } from './eventsAdmin.js'
 import { sponsorshipAdminRouter } from './sponsorshipAdmin.js'
+import { merchAdminRouter } from './merchAdmin.js'
 import { publish, subscribe } from '../services/adminEvents.js'
 import { recordAudit } from '../models/AuditEvent.js'
 import { readStoredPortrait, rememberLocalPortrait, removePortrait } from '../services/portrait.js'
@@ -240,13 +241,17 @@ adminRouter.get('/stream', (req, res) => {
   // Applicant names travel in these events, so they only reach accounts allowed to see members.
   let members = canSeeMembers(req.actor)
   let sponsorship = can(req.actor, 'sponsorship.manage') || can(req.actor, 'sponsorship.requests')
+  let merch = can(req.actor, 'merch.orders') || can(req.actor, 'merch.products') || can(req.actor, 'merch.analytics')
   const forward = (event, data) => {
     if (!members && (event === 'registration' || event === 'application')) return
-    if (!members && !sponsorship && event === 'notifications') return
+    if (!members && !sponsorship && !merch && event === 'notifications') return
     if (!sponsorship && event === 'partnership') return
-    if (event === 'notifications' && !members && sponsorship) {
+    if (!merch && event === 'merch_order') return
+    if (event === 'notifications' && !members) {
       const kind = data?.item?.kind || data?.notification?.kind
-      if (kind && kind !== 'partnership') return
+      if (kind === 'partnership' && !sponsorship) return
+      if (kind === 'merch_order' && !merch) return
+      if (kind && kind !== 'partnership' && kind !== 'merch_order') return
     }
     send(event, data)
   }
@@ -259,6 +264,7 @@ adminRouter.get('/stream', (req, res) => {
         if (res.writableEnded) return
         members = canSeeMembers(actor)
         sponsorship = can(actor, 'sponsorship.manage') || can(actor, 'sponsorship.requests')
+        merch = can(actor, 'merch.orders') || can(actor, 'merch.products') || can(actor, 'merch.analytics')
         if (actor) return res.write(': ping\n\n')
         send('expired', {})
         res.end()
@@ -684,6 +690,7 @@ adminRouter.post('/registrations/:id/payment/reject', recruitment, async (req, r
 adminRouter.use('/stories', storiesAdminRouter)
 adminRouter.use('/events', eventsAdminRouter)
 adminRouter.use('/sponsorship', sponsorshipAdminRouter)
+adminRouter.use('/merch', merchAdminRouter)
 
 /* ── Statistics (computed from the database on every request) ── */
 
@@ -763,16 +770,23 @@ adminRouter.get('/stats', async (req, res, next) => {
 
 /* ── Notifications ── */
 
+const canSeeMerchNotes = (actor) => can(actor, 'merch.orders') || can(actor, 'merch.products') || can(actor, 'merch.analytics')
+
 const canSeeNotifications = (actor) =>
-  canSeeMembers(actor) || can(actor, 'sponsorship.manage') || can(actor, 'sponsorship.requests')
+  canSeeMembers(actor) || can(actor, 'sponsorship.manage') || can(actor, 'sponsorship.requests') || canSeeMerchNotes(actor)
 
 const notificationScope = (actor) => {
   const members = canSeeMembers(actor)
   const sponsorship = can(actor, 'sponsorship.manage') || can(actor, 'sponsorship.requests')
-  if (members && sponsorship) return {}
-  if (members) return { $or: [{ kind: 'registration' }, { kind: { $exists: false } }] }
-  if (sponsorship) return { kind: 'partnership' }
-  return { _id: null }
+  const merch = canSeeMerchNotes(actor)
+  const kinds = []
+  if (members) kinds.push('registration')
+  if (sponsorship) kinds.push('partnership')
+  if (merch) kinds.push('merch_order')
+  if (kinds.length === 3) return {}
+  if (!kinds.length) return { _id: null }
+  if (members && kinds.length === 1) return { $or: [{ kind: 'registration' }, { kind: { $exists: false } }] }
+  return { kind: { $in: kinds } }
 }
 
 const notificationsOnly = (req, res, next) => (canSeeNotifications(req.actor) ? next() : res.status(403).json({ error: 'Forbidden' }))

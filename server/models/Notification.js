@@ -2,9 +2,10 @@ import mongoose from 'mongoose'
 
 const notificationSchema = new mongoose.Schema(
   {
-    kind: { type: String, enum: ['registration', 'partnership'], default: 'registration', index: true },
+    kind: { type: String, enum: ['registration', 'partnership', 'merch_order'], default: 'registration', index: true },
     registration: { type: mongoose.Schema.Types.ObjectId, ref: 'Registration', default: null },
     partnershipRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'PartnershipRequest', default: null },
+    merchOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'MerchOrder', default: null },
     name: { type: String, required: true, maxlength: 160 },
     amount: { type: Number, default: 0 },
     currency: { type: String, default: 'USD' },
@@ -26,6 +27,7 @@ export const toNotification = (doc) => ({
   kind: doc.kind || 'registration',
   registration: doc.registration ? String(doc.registration) : null,
   partnershipRequest: doc.partnershipRequest ? String(doc.partnershipRequest) : null,
+  merchOrder: doc.merchOrder ? String(doc.merchOrder) : null,
   name: doc.name,
   amount: doc.amount ?? 0,
   currency: doc.currency || 'USD',

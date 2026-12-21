@@ -5,8 +5,33 @@ export const STAFF_ROLES = ['admin', 'staff']
 /** Every permission the API enforces, grouped by module. The admin client renders exactly this list. */
 export const PERMISSION_GROUPS = [
   { id: 'recruitment', permissions: ['recruitment.review', 'recruitment.decide', 'recruitment.delete', 'members.read'] },
-  { id: 'operations', permissions: ['missions.manage', 'finance.record', 'finance.approve', 'events.operate', 'sponsorship.requests'] },
-  { id: 'administration', permissions: ['registration.manage', 'content.manage', 'audit.read', 'events.manage', 'sponsorship.manage'] },
+  {
+    id: 'operations',
+    permissions: [
+      'missions.manage',
+      'finance.record',
+      'finance.approve',
+      'events.operate',
+      'sponsorship.requests',
+      'merch.orders',
+      'merch.inventory',
+    ],
+  },
+  {
+    id: 'administration',
+    permissions: [
+      'registration.manage',
+      'content.manage',
+      'audit.read',
+      'events.manage',
+      'sponsorship.manage',
+      'merch.products',
+      'merch.collections',
+      'merch.finance',
+      'merch.settings',
+      'merch.analytics',
+    ],
+  },
 ]
 export const ALL_PERMISSIONS = PERMISSION_GROUPS.flatMap((group) => group.permissions)
 /** Permissions that can only be granted to the Admin role. */
@@ -17,6 +42,11 @@ export const ADMIN_ONLY_PERMISSIONS = [
   'audit.read',
   'events.manage',
   'sponsorship.manage',
+  'merch.products',
+  'merch.collections',
+  'merch.finance',
+  'merch.settings',
+  'merch.analytics',
 ]
 export const STAFF_PERMISSIONS = ALL_PERMISSIONS.filter((permission) => !ADMIN_ONLY_PERMISSIONS.includes(permission))
 
