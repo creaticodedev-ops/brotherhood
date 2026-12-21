@@ -14,11 +14,13 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
   const count = images.length
   const current = images[active] || null
 
+  const imageKey = images.map((image) => image?.src || '').join('|')
+
   useEffect(() => {
     setActive(0)
     setScale(1)
     setOffset({ x: 0, y: 0 })
-  }, [images])
+  }, [imageKey])
 
   useEffect(() => {
     if (!open) return undefined
@@ -39,7 +41,8 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
   }, [open, count])
 
   useEffect(() => {
-    if (scale === 1) setOffset({ x: 0, y: 0 })
+    if (scale !== 1) return
+    setOffset((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }))
   }, [scale, active])
 
   const go = (delta) => setActive((index) => (index + delta + count) % Math.max(1, count))

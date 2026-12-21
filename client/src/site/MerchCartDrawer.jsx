@@ -29,13 +29,14 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
   const [order, setOrder] = useState(null)
   const [idempotencyKey, setIdempotencyKey] = useState('')
 
-  const deliveryMethods = settings?.deliveryMethods || []
-  const paymentMethods = settings?.paymentMethods || []
+  const deliveryMethods = useMemo(() => settings?.deliveryMethods || [], [settings?.deliveryMethods])
+  const paymentMethods = useMemo(() => settings?.paymentMethods || [], [settings?.paymentMethods])
   const currency = settings?.currency || 'MAD'
   const delivery = deliveryMethods.find((item) => item.id === form.deliveryMethod) || deliveryMethods[0]
   const deliveryFee = Number(delivery?.fee) || 0
   const subtotal = cartSubtotal(cart)
   const total = Math.round((subtotal + (step === 'checkout' || step === 'confirm' ? deliveryFee : 0)) * 100) / 100
+  const itemCount = cart.items.length
 
   useEffect(() => {
     if (!open) return undefined
@@ -58,16 +59,19 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
     if (!open) return
     setError('')
     setFields({})
-    if (!cart.items.length && step !== 'confirm') setStep('cart')
-  }, [open, cart.items.length, step])
+    setStep((current) => (!itemCount && current !== 'confirm' ? 'cart' : current))
+  }, [open, itemCount])
 
   useEffect(() => {
     if (!deliveryMethods.length) return
-    setForm((prev) => ({
-      ...prev,
-      deliveryMethod: prev.deliveryMethod || deliveryMethods[0].id,
-      paymentMethod: prev.paymentMethod || paymentMethods[0]?.id || 'cod',
-    }))
+    const fallbackDelivery = deliveryMethods[0].id
+    const fallbackPayment = paymentMethods[0]?.id || 'cod'
+    setForm((prev) => {
+      const deliveryMethod = prev.deliveryMethod || fallbackDelivery
+      const paymentMethod = prev.paymentMethod || fallbackPayment
+      if (deliveryMethod === prev.deliveryMethod && paymentMethod === prev.paymentMethod) return prev
+      return { ...prev, deliveryMethod, paymentMethod }
+    })
   }, [deliveryMethods, paymentMethods])
 
   const patch = (key, value) => setForm((prev) => ({ ...prev, [key]: value }))

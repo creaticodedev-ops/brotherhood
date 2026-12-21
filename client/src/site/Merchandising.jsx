@@ -163,17 +163,19 @@ export const Merchandising = ({ slug = null }) => {
   const [settings, setSettings] = useState(null)
   const count = useMemo(() => cartCount(cart), [cart])
   const onSettings = useCallback((value) => setSettings(value), [])
+  const openCart = useCallback(() => setCartOpen(true), [])
+  const closeCart = useCallback(() => setCartOpen(false), [])
 
   return (
     <div className="bh-merch">
-      {slug ? <ProductPage slug={slug} onOpenCart={() => setCartOpen(true)} onSettings={onSettings} /> : <Catalog onOpenCart={() => setCartOpen(true)} onSettings={onSettings} />}
+      {slug ? <ProductPage slug={slug} onOpenCart={openCart} onSettings={onSettings} /> : <Catalog onOpenCart={openCart} onSettings={onSettings} />}
       {count ? (
-        <button type="button" className="bh-merch-cart-btn" onClick={() => setCartOpen(true)}>
+        <button type="button" className="bh-merch-cart-btn" onClick={openCart}>
           <span>{copy.cart}</span>
           <strong>{count}</strong>
         </button>
       ) : null}
-      <MerchCartDrawer open={cartOpen} onClose={() => setCartOpen(false)} settings={settings} />
+      <MerchCartDrawer open={cartOpen} onClose={closeCart} settings={settings} />
     </div>
   )
 }
