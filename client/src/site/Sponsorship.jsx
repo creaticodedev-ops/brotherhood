@@ -72,6 +72,8 @@ export const Sponsorship = ({ focusSlug = null }) => {
     }
   }, [focusSlug])
 
+  const metaLine = dossier ? [dossier.edition, dossier.year].filter(Boolean).join(' · ') : ''
+
   return (
     <article className="sp-mag">
       <header className="sp-mag-head">
@@ -87,7 +89,6 @@ export const Sponsorship = ({ focusSlug = null }) => {
             <div className="sp-mag-skeleton" aria-hidden="true">
               <i />
               <i />
-              <i />
             </div>
           ) : missing || !dossier ? (
             <div className="sp-mag-empty">
@@ -99,9 +100,9 @@ export const Sponsorship = ({ focusSlug = null }) => {
             </div>
           ) : (
             <>
-              <p className="kicker">{[dossier.edition, dossier.year].filter(Boolean).join(' · ') || copy.heroKicker}</p>
+              {metaLine ? <p className="kicker">{metaLine}</p> : null}
               <h1 className="page-title sp-mag-title">{dossier.title}</h1>
-              {dossier.description ? <p className="sp-mag-lead">{dossier.description}</p> : <p className="sp-mag-lead">{copy.heroLead}</p>}
+              {dossier.description ? <p className="sp-mag-lead">{dossier.description}</p> : null}
             </>
           )}
         </div>

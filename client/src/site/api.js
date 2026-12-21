@@ -72,13 +72,13 @@ export const submitApplication = async (body) => {
 }
 
 export const loadSponsorship = async () => {
-  const response = await fetch('/api/sponsorship')
+  const response = await fetch('/api/sponsorship', { signal: AbortSignal.timeout(12000) })
   if (!response.ok) throw Object.assign(new Error('sponsorship'), { status: response.status })
   return response.json()
 }
 
 export const loadSponsorshipDossier = async (slug) => {
-  const response = await fetch(`/api/sponsorship/${encodeURIComponent(slug)}`)
+  const response = await fetch(`/api/sponsorship/${encodeURIComponent(slug)}`, { signal: AbortSignal.timeout(12000) })
   if (response.status === 404) return { dossier: null, dossiers: [], shareUrl: '' }
   if (!response.ok) throw Object.assign(new Error('sponsorship'), { status: response.status })
   return response.json()
