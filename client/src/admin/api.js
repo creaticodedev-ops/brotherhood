@@ -141,4 +141,82 @@ export const adminApi = {
     if (!response.ok) throw Object.assign(new Error(data.error || `HTTP ${response.status}`), { status: response.status, body: data })
     return data
   },
+  sponsorshipSummary: (signal) => request('/sponsorship/summary', { signal }),
+  sponsorshipAnalytics: (signal) => request('/sponsorship/analytics', { signal }),
+  sponsorshipSettings: (signal) => request('/sponsorship/settings', { signal }),
+  saveSponsorshipSettings: (body) => request('/sponsorship/settings', { method: 'PUT', body }),
+  sponsorshipDossiers: (signal) => request('/sponsorship/dossiers', { signal }),
+  saveSponsorshipDossier: (dossier) =>
+    request(dossier.id ? `/sponsorship/dossiers/${encodeURIComponent(dossier.id)}` : '/sponsorship/dossiers', {
+      method: dossier.id ? 'PATCH' : 'POST',
+      body: dossier,
+    }),
+  deleteSponsorshipDossier: (id) => request(`/sponsorship/dossiers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  orderSponsorshipDossiers: (ids) => request('/sponsorship/dossiers/order', { method: 'PUT', body: { ids } }),
+  sponsorshipDossierShare: (id, signal) => request(`/sponsorship/dossiers/${encodeURIComponent(id)}/share`, { signal }),
+  uploadSponsorshipPdf: (id, blob, fileName, onProgress) =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', `/api/admin/sponsorship/dossiers/${encodeURIComponent(id)}/pdf`)
+      xhr.withCredentials = true
+      xhr.setRequestHeader('content-type', 'application/pdf')
+      if (fileName) xhr.setRequestHeader('x-file-name', fileName)
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress?.(event.loaded / event.total)
+      }
+      xhr.onload = () => {
+        let data = {}
+        try {
+          data = JSON.parse(xhr.responseText || '{}')
+        } catch {
+          data = {}
+        }
+        if (xhr.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data)
+        else reject(Object.assign(new Error(data.error || `HTTP ${xhr.status}`), { status: xhr.status, body: data }))
+      }
+      xhr.onerror = () => reject(Object.assign(new Error('network'), { status: 0, body: {} }))
+      xhr.send(blob)
+    }),
+  uploadSponsorshipMedia: (blob, onProgress) =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', '/api/admin/sponsorship/media')
+      xhr.withCredentials = true
+      xhr.setRequestHeader('content-type', blob.type)
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress?.(event.loaded / event.total)
+      }
+      xhr.onload = () => {
+        let data = {}
+        try {
+          data = JSON.parse(xhr.responseText || '{}')
+        } catch {
+          data = {}
+        }
+        if (xhr.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data)
+        else reject(Object.assign(new Error(data.error || `HTTP ${xhr.status}`), { status: xhr.status, body: data }))
+      }
+      xhr.onerror = () => reject(Object.assign(new Error('network'), { status: 0, body: {} }))
+      xhr.send(blob)
+    }),
+  sponsorshipProjects: (signal) => request('/sponsorship/projects', { signal }),
+  saveSponsorshipProject: (project) =>
+    request(project.id ? `/sponsorship/projects/${encodeURIComponent(project.id)}` : '/sponsorship/projects', {
+      method: project.id ? 'PATCH' : 'POST',
+      body: project,
+    }),
+  deleteSponsorshipProject: (id) => request(`/sponsorship/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  orderSponsorshipProjects: (ids) => request('/sponsorship/projects/order', { method: 'PUT', body: { ids } }),
+  sponsorshipPartners: (signal) => request('/sponsorship/partners', { signal }),
+  saveSponsorshipPartner: (partner) =>
+    request(partner.id ? `/sponsorship/partners/${encodeURIComponent(partner.id)}` : '/sponsorship/partners', {
+      method: partner.id ? 'PATCH' : 'POST',
+      body: partner,
+    }),
+  deleteSponsorshipPartner: (id) => request(`/sponsorship/partners/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  sponsorshipRequests: (status, signal) => request(`/sponsorship/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`, { signal }),
+  sponsorshipRequest: (id, signal) => request(`/sponsorship/requests/${encodeURIComponent(id)}`, { signal }),
+  saveSponsorshipRequest: (id, body) => request(`/sponsorship/requests/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
 }

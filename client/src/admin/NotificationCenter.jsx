@@ -10,7 +10,9 @@ const MAX_TOASTS = 3
 
 const Summary = ({ item, t, a, locale }) => (
   <span className="adm-note-meta">
-    {item.offer === 'membership' || item.duration === 'join' ? (
+    {item.kind === 'partnership' ? (
+      <span>{a('notifications.partnershipMeta')}</span>
+    ) : item.offer === 'membership' || item.duration === 'join' ? (
       <span>{a('overview.membership')}</span>
     ) : (
       <>
@@ -22,7 +24,7 @@ const Summary = ({ item, t, a, locale }) => (
   </span>
 )
 
-export const NotificationPanel = ({ open, center, onClose, onOpenApplication }) => {
+export const NotificationPanel = ({ open, center, onClose, onOpenApplication, onOpenNotification }) => {
   const a = useAdminText()
   const { t, locale } = useI18n()
   const now = useNow()
@@ -69,7 +71,8 @@ export const NotificationPanel = ({ open, center, onClose, onOpenApplication }) 
                     className="adm-note-main"
                     onClick={() => {
                       if (!item.read) center.setRead(item.id, true)
-                      onOpenApplication(item.registration)
+                      if (onOpenNotification) onOpenNotification(item)
+                      else if (item.registration) onOpenApplication(item.registration)
                     }}
                     aria-label={`${a('notifications.open')} — ${item.name}`}
                   >
@@ -77,7 +80,7 @@ export const NotificationPanel = ({ open, center, onClose, onOpenApplication }) 
                       <BellIcon />
                     </span>
                     <span className="adm-note-text">
-                      <span className="adm-note-title">{a('notifications.newApplication')}</span>
+                      <span className="adm-note-title">{a(item.kind === 'partnership' ? 'notifications.newPartnership' : 'notifications.newApplication')}</span>
                       <strong dir="auto">{item.name}</strong>
                       <Summary item={item} t={t} a={a} locale={locale} />
                       <time dateTime={item.createdAt}>
@@ -132,7 +135,7 @@ const Toast = ({ toast, onOpen, onDismiss }) => {
         <BellIcon />
       </span>
       <div className="adm-toast-text">
-        <p className="adm-note-title">{a('notifications.newApplication')}</p>
+        <p className="adm-note-title">{a(item.kind === 'partnership' ? 'notifications.newPartnership' : 'notifications.newApplication')}</p>
         <strong dir="auto">{item.name}</strong>
         <Summary item={item} t={t} a={a} locale={locale} />
         <time dateTime={item.createdAt}>{formatClock(item.createdAt, locale)}</time>

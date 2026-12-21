@@ -1,5 +1,9 @@
 import mongoose from 'mongoose'
 import { BrotherhoodEvent } from '../models/BrotherhoodEvent.js'
+import { SponsorshipDossier } from '../models/SponsorshipDossier.js'
+import { SponsorshipPartner } from '../models/SponsorshipPartner.js'
+import { SponsorshipProject } from '../models/SponsorshipProject.js'
+import { SponsorshipSettings } from '../models/SponsorshipSettings.js'
 import { Story } from '../models/Story.js'
 import { STORY_IMAGE_LIMIT, STORY_IMAGE_TYPES, StoryImage } from '../models/StoryImage.js'
 
@@ -42,6 +46,10 @@ export const markAttached = (ids) => (ids.length ? StoryImage.updateMany({ _id: 
 const referencedElsewhere = async (id, exceptStoryId) => {
   const src = `${UPLOAD_PREFIX}${id}`
   if (await BrotherhoodEvent.exists({ banner: src })) return true
+  if (await SponsorshipDossier.exists({ coverSrc: src })) return true
+  if (await SponsorshipPartner.exists({ logoSrc: src })) return true
+  if (await SponsorshipSettings.exists({ heroImage: src })) return true
+  if (await SponsorshipProject.exists({ $or: [{ coverSrc: src }, { 'gallery.src': src }] })) return true
   const filter = { $or: [{ cover: src }, { 'images.src': src }] }
   if (exceptStoryId) filter._id = { $ne: exceptStoryId }
   return Boolean(await Story.exists(filter))

@@ -24,6 +24,7 @@ export const AUDIT_AREAS = {
   content: /^story\./,
   registration: /^registration\./,
   events: /^event\./,
+  sponsorship: /^sponsorship\./,
 }
 const AUDIT_PAGE = 50
 

@@ -71,6 +71,7 @@ const validateLegacy = (body = {}) => {
 const notifyAdmin = async (doc) => {
   try {
     const notification = await Notification.create({
+      kind: 'registration',
       registration: doc._id,
       name: `${doc.firstName} ${doc.lastName}`,
       amount: doc.amount || 0,

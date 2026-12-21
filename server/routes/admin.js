@@ -6,6 +6,7 @@ import { DURATIONS, OFFER_IDS, Registration, STATUSES, TRANSITIONS, toApplicatio
 import { Story } from '../models/Story.js'
 import { storiesAdminRouter } from './storiesAdmin.js'
 import { eventsAdminRouter } from './eventsAdmin.js'
+import { sponsorshipAdminRouter } from './sponsorshipAdmin.js'
 import { publish, subscribe } from '../services/adminEvents.js'
 import { recordAudit } from '../models/AuditEvent.js'
 import { readStoredPortrait, rememberLocalPortrait, removePortrait } from '../services/portrait.js'
@@ -238,8 +239,15 @@ adminRouter.get('/stream', (req, res) => {
   const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   // Applicant names travel in these events, so they only reach accounts allowed to see members.
   let members = canSeeMembers(req.actor)
+  let sponsorship = can(req.actor, 'sponsorship.manage') || can(req.actor, 'sponsorship.requests')
   const forward = (event, data) => {
-    if (!members && (event === 'registration' || event === 'notifications' || event === 'application')) return
+    if (!members && (event === 'registration' || event === 'application')) return
+    if (!members && !sponsorship && event === 'notifications') return
+    if (!sponsorship && event === 'partnership') return
+    if (event === 'notifications' && !members && sponsorship) {
+      const kind = data?.item?.kind || data?.notification?.kind
+      if (kind && kind !== 'partnership') return
+    }
     send(event, data)
   }
   res.write('retry: 4000\n\n')
@@ -250,6 +258,7 @@ adminRouter.get('/stream', (req, res) => {
       .then((actor) => {
         if (res.writableEnded) return
         members = canSeeMembers(actor)
+        sponsorship = can(actor, 'sponsorship.manage') || can(actor, 'sponsorship.requests')
         if (actor) return res.write(': ping\n\n')
         send('expired', {})
         res.end()
@@ -674,6 +683,7 @@ adminRouter.post('/registrations/:id/payment/reject', recruitment, async (req, r
 
 adminRouter.use('/stories', storiesAdminRouter)
 adminRouter.use('/events', eventsAdminRouter)
+adminRouter.use('/sponsorship', sponsorshipAdminRouter)
 
 /* ── Statistics (computed from the database on every request) ── */
 
@@ -753,16 +763,30 @@ adminRouter.get('/stats', async (req, res, next) => {
 
 /* ── Notifications ── */
 
-const membersOnly = (req, res, next) => (canSeeMembers(req.actor) ? next() : res.status(403).json({ error: 'Forbidden' }))
+const canSeeNotifications = (actor) =>
+  canSeeMembers(actor) || can(actor, 'sponsorship.manage') || can(actor, 'sponsorship.requests')
 
-adminRouter.get('/notifications', membersOnly, async (req, res, next) => {
+const notificationScope = (actor) => {
+  const members = canSeeMembers(actor)
+  const sponsorship = can(actor, 'sponsorship.manage') || can(actor, 'sponsorship.requests')
+  if (members && sponsorship) return {}
+  if (members) return { $or: [{ kind: 'registration' }, { kind: { $exists: false } }] }
+  if (sponsorship) return { kind: 'partnership' }
+  return { _id: null }
+}
+
+const notificationsOnly = (req, res, next) => (canSeeNotifications(req.actor) ? next() : res.status(403).json({ error: 'Forbidden' }))
+
+adminRouter.get('/notifications', notificationsOnly, async (req, res, next) => {
   try {
-    const filter = param(req.query.filter) === 'unread' ? { readAt: null } : {}
+    const scope = notificationScope(req.actor)
+    const unreadFilter = param(req.query.filter) === 'unread' ? { readAt: null } : {}
+    const filter = { ...scope, ...unreadFilter }
     const limit = intIn(req.query.limit, 1, PAGE_MAX, 40)
     const [docs, unread, total] = await Promise.all([
       Notification.find(filter).sort({ createdAt: -1 }).limit(limit).lean(),
-      unreadCount(),
-      Notification.countDocuments(),
+      Notification.countDocuments({ ...scope, readAt: null }),
+      Notification.countDocuments(scope),
     ])
     res.json({ items: docs.map(toNotification), unread, total })
   } catch (error) {
@@ -770,13 +794,14 @@ adminRouter.get('/notifications', membersOnly, async (req, res, next) => {
   }
 })
 
-adminRouter.post('/notifications/read', membersOnly, async (req, res, next) => {
+adminRouter.post('/notifications/read', notificationsOnly, async (req, res, next) => {
   try {
+    const scope = notificationScope(req.actor)
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => mongoose.isValidObjectId(id)).slice(0, PAGE_MAX) : []
     if (!req.body?.all && !ids.length) return res.status(422).json({ error: 'Nothing to update' })
-    const filter = req.body?.all ? { readAt: null } : { _id: { $in: ids }, readAt: null }
+    const filter = req.body?.all ? { ...scope, readAt: null } : { ...scope, _id: { $in: ids }, readAt: null }
     await Notification.updateMany(filter, { $set: { readAt: new Date() } })
-    const unread = await unreadCount()
+    const unread = await Notification.countDocuments({ ...scope, readAt: null })
     publish('notifications', { unread, read: req.body?.all ? 'all' : ids })
     res.json({ unread })
   } catch (error) {
@@ -784,13 +809,16 @@ adminRouter.post('/notifications/read', membersOnly, async (req, res, next) => {
   }
 })
 
-adminRouter.patch('/notifications/:id', membersOnly, async (req, res, next) => {
+adminRouter.patch('/notifications/:id', notificationsOnly, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Notification not found' })
+    const scope = notificationScope(req.actor)
+    const existing = await Notification.findOne({ _id: req.params.id, ...scope }).lean()
+    if (!existing) return res.status(404).json({ error: 'Notification not found' })
     const read = req.body?.read !== false
     const doc = await Notification.findByIdAndUpdate(req.params.id, { $set: { readAt: read ? new Date() : null } }, { new: true }).lean()
     if (!doc) return res.status(404).json({ error: 'Notification not found' })
-    const unread = await unreadCount()
+    const unread = await Notification.countDocuments({ ...scope, readAt: null })
     const item = toNotification(doc)
     publish('notifications', { unread, item })
     res.json({ item, unread })

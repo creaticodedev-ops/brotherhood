@@ -154,6 +154,12 @@ export const JournalIcon = () => (
   </Icon>
 )
 
+export const SponsorshipIcon = () => (
+  <Icon>
+    <path d="M9 2.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6L9 10.8 5.8 12.4l.6-3.6L3.8 6.3l3.6-.5z" />
+  </Icon>
+)
+
 export const EventIcon = () => (
   <Icon>
     <rect x="3" y="3.5" width="12" height="11" rx="2" />

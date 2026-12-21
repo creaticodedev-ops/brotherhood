@@ -10,6 +10,7 @@ import { finalizeRouter } from './routes/finalize.js'
 import { registrationsRouter } from './routes/registrations.js'
 import { storiesRouter } from './routes/stories.js'
 import { eventsRouter } from './routes/events.js'
+import { sponsorshipRouter } from './routes/sponsorship.js'
 import { adminConfigured, loadAdminAccount } from './services/adminAuth.js'
 import { seedStories } from './services/stories.js'
 import { seedEvents } from './services/events.js'
@@ -45,6 +46,7 @@ app.use('/api/registrations', registrationsRouter)
 app.use('/api/finalize', finalizeRouter)
 app.use('/api/stories', storiesRouter)
 app.use('/api/events', eventsRouter)
+app.use('/api/sponsorship', sponsorshipRouter)
 app.use('/api/media', mediaRouter)
 app.use('/api/admin', adminRouter)
 

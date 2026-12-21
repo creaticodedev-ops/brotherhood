@@ -71,4 +71,38 @@ export const submitApplication = async (body) => {
   return data
 }
 
+export const loadSponsorship = async () => {
+  const response = await fetch('/api/sponsorship')
+  if (!response.ok) throw Object.assign(new Error('sponsorship'), { status: response.status })
+  return response.json()
+}
+
+export const trackDossierEvent = async (slug, type) => {
+  try {
+    await fetch(`/api/sponsorship/dossiers/${encodeURIComponent(slug)}/events`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type }),
+    })
+  } catch {
+    /* analytics must never block the reader */
+  }
+}
+
+export const submitPartnershipRequest = async (body) => {
+  const response = await fetch('/api/sponsorship/requests', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const error = new Error(data.error || 'Request failed')
+    error.status = response.status
+    error.fields = data.fields || {}
+    throw error
+  }
+  return data
+}
+
 export { CATEGORIES }

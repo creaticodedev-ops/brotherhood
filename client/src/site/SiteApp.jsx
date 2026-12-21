@@ -12,8 +12,9 @@ import '../styles/touch-forms.css'
 
 const Join = lazy(() => import('./Join').then((module) => ({ default: module.Join })))
 const Finalize = lazy(() => import('./Finalize').then((module) => ({ default: module.Finalize })))
+const Sponsorship = lazy(() => import('./Sponsorship').then((module) => ({ default: module.Sponsorship })))
 
-const OPEN_DURING_LAUNCH = new Set(['recruit', 'join', 'privacy', 'finalize'])
+const OPEN_DURING_LAUNCH = new Set(['recruit', 'join', 'privacy', 'finalize', 'sponsorship'])
 
 const match = (pathname) => {
   const path = pathname.replace(/\/+$/, '') || '/'
@@ -23,9 +24,12 @@ const match = (pathname) => {
   if (path === '/activities') return { name: 'activities', path }
   if (path === '/creative') return { name: 'creative', path }
   if (path === '/social') return { name: 'social', path }
+  if (path === '/sponsorship') return { name: 'sponsorship', path }
   if (path === '/join') return { name: 'join', path }
   if (path === '/recruit') return { name: 'recruit', path }
   if (path === '/privacy') return { name: 'privacy', path }
+  const dossier = path.match(/^\/sponsorship\/dossiers\/([a-z0-9-]+)$/)
+  if (dossier) return { name: 'sponsorship', path, slug: dossier[1] }
   const finalize = path.match(/^\/finalize\/([A-Za-z0-9_-]{20,80})$/)
   if (finalize) return { name: 'finalize', path, token: finalize[1] }
   const event = path.match(/^\/events\/([a-z0-9-]+)$/)
@@ -68,6 +72,13 @@ export const SiteApp = () => {
   if (route.name === 'event') page = <EventPage key={route.slug} slug={route.slug} />
   if (route.name === 'creative') page = <Creative />
   if (route.name === 'social') page = <SocialPage />
+  if (route.name === 'sponsorship') {
+    page = (
+      <Suspense fallback={<div className="page-loading" role="status" aria-label={pack.a11y.loading} />}>
+        <Sponsorship focusSlug={route.slug || null} />
+      </Suspense>
+    )
+  }
   if (route.name === 'join') {
     page = (
       <Suspense fallback={<div className="page-loading" role="status" aria-label={pack.a11y.loading} />}>

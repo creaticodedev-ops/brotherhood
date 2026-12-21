@@ -12,7 +12,8 @@ import { TeamDesk } from './TeamDesk'
 import { formatCount } from './format'
 import { ContentDesk } from './ContentDesk'
 import { EventDesk } from './EventDesk'
-import { ApplicationsIcon, BellIcon, CalendarIcon, CloseIcon, ContentIcon, EventIcon, ExternalIcon, JournalIcon, LogoutIcon, MenuIcon, MissionIcon, OverviewIcon, SettingsIcon, TeamIcon, WalletIcon } from './icons'
+import { ApplicationsIcon, BellIcon, CalendarIcon, CloseIcon, ContentIcon, EventIcon, ExternalIcon, JournalIcon, LogoutIcon, MenuIcon, MissionIcon, OverviewIcon, SettingsIcon, SponsorshipIcon, TeamIcon, WalletIcon } from './icons'
+import { SponsorshipDesk } from './SponsorshipDesk'
 import { NotificationPanel, Toasts } from './NotificationCenter'
 import { useOpsCopy } from './opsCopy'
 import { ErrorState, LoadingState } from './parts'
@@ -33,6 +34,7 @@ const VIEW_PATHS = {
   team: '/admin/team',
   audit: '/admin/audit',
   content: '/admin/content',
+  sponsorship: '/admin/sponsorship',
   registration: '/admin/registration',
   events: '/admin/events',
   settings: '/admin/settings',
@@ -150,6 +152,10 @@ export const Dashboard = ({ onLogout }) => {
       setToasts((list) => [{ id: data.notification.id, notification: data.notification }, ...list.filter((item) => item.id !== data.notification.id)])
       setFresh((set) => new Set(set).add(data.application.id))
       refresh()
+    } else if (type === 'partnership') {
+      addNotification(data.notification)
+      setToasts((list) => [{ id: data.notification.id, notification: data.notification }, ...list.filter((item) => item.id !== data.notification.id)])
+      refresh()
     } else if (type === 'application') {
       refresh()
     } else if (type === 'notifications') {
@@ -170,15 +176,27 @@ export const Dashboard = ({ onLogout }) => {
     [navigate, route.view],
   )
 
+  const openNotification = useCallback(
+    (item) => {
+      setPanelOpen(false)
+      if (item?.kind === 'partnership') {
+        navigate({ view: 'sponsorship', intent: { requestId: item.partnershipRequest, tab: 'requests', key: Date.now() } })
+        return
+      }
+      if (item?.registration) navigate({ view: route.view === 'sponsorship' ? 'applications' : route.view, id: item.registration })
+    },
+    [navigate, route.view],
+  )
+
   const dismissToast = useCallback((id) => setToasts((list) => list.filter((item) => item.id !== id)), [])
 
   const openToast = useCallback(
     (toast) => {
       dismissToast(toast.id)
       if (!toast.notification.read) setRead(toast.notification.id, true)
-      openApplication(toast.notification.registration)
+      openNotification(toast.notification)
     },
-    [setRead, dismissToast, openApplication],
+    [setRead, dismissToast, openNotification],
   )
 
   const pendingCount = (stats.data?.statuses?.pending?.count || 0) + (stats.data?.statuses?.new?.count || 0)
@@ -192,10 +210,16 @@ export const Dashboard = ({ onLogout }) => {
     team: superAdmin,
     audit: permit('audit.read'),
     content: permit('content.manage'),
+    sponsorship: permit('sponsorship.manage') || permit('sponsorship.requests'),
     settings: superAdmin,
     registration: permit('registration.manage'),
     events: permit('events.manage') || permit('events.operate'),
-    notifications: permit('recruitment.review') || permit('recruitment.decide') || permit('members.read'),
+    notifications:
+      permit('recruitment.review') ||
+      permit('recruitment.decide') ||
+      permit('members.read') ||
+      permit('sponsorship.manage') ||
+      permit('sponsorship.requests'),
   }
 
   const navLink = (view, Icon, extra = null) => (
@@ -253,8 +277,9 @@ export const Dashboard = ({ onLogout }) => {
               {unread ? <span className="adm-count is-alert">{formatCount(unread, locale)}</span> : null}
             </button>
           ) : null}
-          {show.content || show.registration ? <p className="adm-nav-group">{a('nav.groupSite')}</p> : null}
+          {show.content || show.sponsorship || show.registration || show.events ? <p className="adm-nav-group">{a('nav.groupSite')}</p> : null}
           {show.content ? navLink('content', ContentIcon) : null}
+          {show.sponsorship ? navLink('sponsorship', SponsorshipIcon) : null}
           {show.registration ? navLink('registration', CalendarIcon) : null}
           {show.events ? navLink('events', EventIcon) : null}
           {show.team || show.audit || show.settings ? <p className="adm-nav-group">{a('nav.groupAdmin')}</p> : null}
@@ -354,6 +379,8 @@ export const Dashboard = ({ onLogout }) => {
             <EventDesk actor={actor} canManage={permit('events.manage')} />
           ) : route.view === 'content' ? (
             <ContentDesk key={route.intent?.key} intent={route.intent} />
+          ) : route.view === 'sponsorship' ? (
+            <SponsorshipDesk key={route.intent?.key} intent={route.intent} canManage={permit('sponsorship.manage')} />
           ) : route.view === 'applications' ? (
             <Applications
               version={version}
@@ -391,7 +418,9 @@ export const Dashboard = ({ onLogout }) => {
 
       {route.id ? <ApplicationDrawer id={route.id} version={version} onClose={() => navigate({ view: route.view })} onChanged={refresh} /> : null}
 
-      {show.notifications ? <NotificationPanel open={panelOpen} center={center} onClose={() => setPanelOpen(false)} onOpenApplication={openApplication} /> : null}
+      {show.notifications ? (
+        <NotificationPanel open={panelOpen} center={center} onClose={() => setPanelOpen(false)} onOpenApplication={openApplication} onOpenNotification={openNotification} />
+      ) : null}
       <Toasts toasts={toasts} onOpen={openToast} onDismiss={dismissToast} />
     </div>
   )

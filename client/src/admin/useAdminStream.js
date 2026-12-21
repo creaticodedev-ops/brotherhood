@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { adminApi, STREAM_URL, UNAUTHORIZED_EVENT } from './api'
 
-const EVENTS = ['registration', 'application', 'notifications']
+const EVENTS = ['registration', 'application', 'notifications', 'partnership']
 const RECONNECT_MS = 5000
 
 /**
