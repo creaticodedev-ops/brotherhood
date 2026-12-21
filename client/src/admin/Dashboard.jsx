@@ -210,16 +210,11 @@ export const Dashboard = ({ onLogout }) => {
     team: superAdmin,
     audit: permit('audit.read'),
     content: permit('content.manage'),
-    sponsorship: permit('sponsorship.manage') || permit('sponsorship.requests'),
+    sponsorship: permit('sponsorship.manage'),
     settings: superAdmin,
     registration: permit('registration.manage'),
     events: permit('events.manage') || permit('events.operate'),
-    notifications:
-      permit('recruitment.review') ||
-      permit('recruitment.decide') ||
-      permit('members.read') ||
-      permit('sponsorship.manage') ||
-      permit('sponsorship.requests'),
+    notifications: permit('recruitment.review') || permit('recruitment.decide') || permit('members.read') || permit('sponsorship.manage'),
   }
 
   const navLink = (view, Icon, extra = null) => (

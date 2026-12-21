@@ -28,7 +28,9 @@ const match = (pathname) => {
   if (path === '/join') return { name: 'join', path }
   if (path === '/recruit') return { name: 'recruit', path }
   if (path === '/privacy') return { name: 'privacy', path }
-  const dossier = path.match(/^\/sponsorship\/dossiers\/([a-z0-9-]+)$/)
+  const legacyDossier = path.match(/^\/sponsorship\/dossiers\/([a-z0-9-]+)$/)
+  if (legacyDossier) return { name: 'sponsorship', path: `/sponsorship/${legacyDossier[1]}`, slug: legacyDossier[1], redirect: `/sponsorship/${legacyDossier[1]}` }
+  const dossier = path.match(/^\/sponsorship\/([a-z0-9-]+)$/)
   if (dossier) return { name: 'sponsorship', path, slug: dossier[1] }
   const finalize = path.match(/^\/finalize\/([A-Za-z0-9_-]{20,80})$/)
   if (finalize) return { name: 'finalize', path, token: finalize[1] }
@@ -58,6 +60,12 @@ export const SiteApp = () => {
     window.history.replaceState(null, '', '/recruit')
     setRoute(match('/recruit'))
   }, [launchGate])
+
+  useEffect(() => {
+    if (!route.redirect) return
+    window.history.replaceState(null, '', route.redirect)
+    setRoute(match(route.redirect))
+  }, [route.redirect])
 
   useEffect(() => {
     window.scrollTo(0, 0)

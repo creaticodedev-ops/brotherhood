@@ -1,477 +1,143 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { usePinnedProgress, useReveal } from '../landing/hooks'
-import { ArrowIcon } from '../landing/ui'
-import { loadSponsorship, submitPartnershipRequest } from './api'
+import { useEffect, useState } from 'react'
+import { useReveal } from '../landing/hooks'
+import { Logo } from '../landing/ui'
+import { loadSponsorship, loadSponsorshipDossier } from './api'
 import { DossierViewer } from './DossierViewer'
-import { A, SocialRow, useCopy, usePageMeta } from './ui'
+import { A, go, useCopy, usePageMeta } from './ui'
 import './sponsorship.css'
-
-const EMPTY = { impact: [], dossiers: [], projects: [], partners: [], featured: null, settings: {}, shareBase: '' }
-
-const PartnerForm = ({ copy, projects, onDone }) => {
-  const [form, setForm] = useState({
-    company: '',
-    contactName: '',
-    email: '',
-    phone: '',
-    collaborationType: 'sponsorship',
-    projectInterest: '',
-    message: '',
-    website: '',
-  })
-  const [fields, setFields] = useState({})
-  const [status, setStatus] = useState('idle')
-  const [error, setError] = useState('')
-
-  const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }))
-
-  const submit = async (event) => {
-    event.preventDefault()
-    setStatus('sending')
-    setError('')
-    setFields({})
-    try {
-      await submitPartnershipRequest(form)
-      setStatus('ok')
-      setForm({ company: '', contactName: '', email: '', phone: '', collaborationType: 'sponsorship', projectInterest: '', message: '', website: '' })
-      onDone?.()
-    } catch (err) {
-      setStatus('error')
-      setFields(err.fields || {})
-      setError(err.status === 429 ? copy.errors.rate : copy.errors.fail)
-    }
-  }
-
-  if (status === 'ok') {
-    return (
-      <p className="sp-form-success" role="status">
-        {copy.form.success}
-      </p>
-    )
-  }
-
-  const fieldError = (key) => {
-    if (!fields[key]) return null
-    return <span className="sp-field-error">{fields[key] === 'invalid' ? copy.errors.invalid : copy.errors.required}</span>
-  }
-
-  return (
-    <form className="sp-form bh-form" onSubmit={submit} noValidate>
-      <label className="bh-field">
-        <span>{copy.form.company}</span>
-        <input name="company" value={form.company} onChange={set('company')} autoComplete="organization" required />
-        {fieldError('company')}
-      </label>
-      <label className="bh-field">
-        <span>{copy.form.contactName}</span>
-        <input name="contactName" value={form.contactName} onChange={set('contactName')} autoComplete="name" required />
-        {fieldError('contactName')}
-      </label>
-      <label className="bh-field">
-        <span>{copy.form.email}</span>
-        <input name="email" type="email" value={form.email} onChange={set('email')} autoComplete="email" required />
-        {fieldError('email')}
-      </label>
-      <label className="bh-field">
-        <span>{copy.form.phone}</span>
-        <input name="phone" type="tel" value={form.phone} onChange={set('phone')} autoComplete="tel" />
-      </label>
-      <label className="bh-field">
-        <span>{copy.form.collaborationType}</span>
-        <select name="collaborationType" value={form.collaborationType} onChange={set('collaborationType')}>
-          {Object.entries(copy.form.types).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="bh-field">
-        <span>{copy.form.projectInterest}</span>
-        <select name="projectInterest" value={form.projectInterest} onChange={set('projectInterest')}>
-          <option value="">—</option>
-          {projects.map((project) => (
-            <option key={project.id} value={project.title}>
-              {project.title}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="bh-field is-full">
-        <span>{copy.form.message}</span>
-        <textarea name="message" rows={5} value={form.message} onChange={set('message')} required />
-        {fieldError('message')}
-      </label>
-      <label className="sp-honeypot" aria-hidden="true">
-        <span>Website</span>
-        <input name="website" tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')} />
-      </label>
-      {error ? (
-        <p className="sp-form-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <button type="submit" className="btn btn-solid" disabled={status === 'sending'}>
-        {status === 'sending' ? copy.form.sending : copy.form.submit}
-      </button>
-    </form>
-  )
-}
 
 export const Sponsorship = ({ focusSlug = null }) => {
   const { pack, locale } = useCopy()
   const copy = pack.sponsorship
-  const openRef = useRef(null)
-  const [progress, setProgress] = useState(0)
-  const [data, setData] = useState(EMPTY)
+  const [dossier, setDossier] = useState(null)
+  const [siblings, setSiblings] = useState([])
+  const [shareUrl, setShareUrl] = useState('')
   const [loading, setLoading] = useState(true)
-  const [year, setYear] = useState('')
-  const [project, setProject] = useState('')
-  const [edition, setEdition] = useState('')
-  const [activeSlug, setActiveSlug] = useState(focusSlug)
+  const [missing, setMissing] = useState(false)
 
-  usePageMeta(copy.metaTitle, copy.metaDescription, focusSlug ? `/sponsorship/dossiers/${focusSlug}` : '/sponsorship')
-  usePinnedProgress(openRef, setProgress)
-  useReveal(`${locale}:sponsorship:${data.featured?.slug || 'empty'}`)
+  const path = focusSlug ? `/sponsorship/${focusSlug}` : '/sponsorship'
+  usePageMeta(
+    dossier ? `${dossier.title} — The Brotherhood` : copy.metaTitle,
+    dossier?.description || copy.metaDescription,
+    path,
+  )
+  useReveal(`${locale}:sp:${dossier?.slug || 'loading'}`)
 
   useEffect(() => {
     let alive = true
-    loadSponsorship()
-      .then((payload) => {
-        if (alive) {
-          setData(payload)
-          setLoading(false)
+    setLoading(true)
+    setMissing(false)
+
+    const run = async () => {
+      try {
+        if (focusSlug) {
+          const data = await loadSponsorshipDossier(focusSlug)
+          if (!alive) return
+          if (!data.dossier) {
+            setMissing(true)
+            setDossier(null)
+            setSiblings([])
+          } else {
+            setDossier(data.dossier)
+            setSiblings(data.dossiers || [])
+            setShareUrl(data.shareUrl || `${window.location.origin}/sponsorship/${data.dossier.slug}`)
+          }
+        } else {
+          const data = await loadSponsorship()
+          if (!alive) return
+          const featured = data.featured
+          if (!featured) {
+            setMissing(true)
+            setDossier(null)
+            setSiblings(data.dossiers || [])
+          } else {
+            setDossier(featured)
+            setSiblings(data.dossiers || [])
+            setShareUrl(`${data.shareBase || `${window.location.origin}/sponsorship`}/${featured.slug}`)
+            if (window.location.pathname === '/sponsorship' || window.location.pathname === '/sponsorship/') {
+              window.history.replaceState(null, '', `/sponsorship/${featured.slug}`)
+            }
+          }
         }
-      })
-      .catch(() => {
+      } catch {
+        if (alive) setMissing(true)
+      } finally {
         if (alive) setLoading(false)
-      })
+      }
+    }
+
+    run()
     return () => {
       alive = false
     }
-  }, [])
-
-  useEffect(() => {
-    if (focusSlug) setActiveSlug(focusSlug)
   }, [focusSlug])
 
-  useEffect(() => {
-    if (!focusSlug || loading) return
-    const node = document.getElementById('dossier')
-    node?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [focusSlug, loading])
-
-  const featured = useMemo(() => {
-    if (activeSlug) return data.dossiers.find((item) => item.slug === activeSlug) || data.featured
-    return data.featured
-  }, [data, activeSlug])
-
-  const years = useMemo(() => [...new Set(data.dossiers.map((item) => item.year).filter(Boolean))].sort().reverse(), [data.dossiers])
-  const projects = useMemo(() => [...new Set(data.dossiers.map((item) => item.projectName).filter(Boolean))].sort(), [data.dossiers])
-  const editions = useMemo(() => [...new Set(data.dossiers.map((item) => item.edition).filter(Boolean))].sort(), [data.dossiers])
-
-  const archive = data.dossiers.filter((item) => {
-    if (year && item.year !== year) return false
-    if (project && item.projectName !== project) return false
-    if (edition && item.edition !== edition) return false
-    return true
-  })
-
-  const heroImage = data.settings?.heroImage || '/media/warmth-group.jpg'
-  const metricLabel = (id) => copy.metrics[id] || id
-
   return (
-    <article className="sp">
-      <header className="sp-hero" ref={openRef}>
-        <div className="sp-hero-stage" style={{ '--p': progress }}>
-          <img className="sp-hero-photo" src={heroImage} alt="" />
-          <img className="sp-hero-photo is-next" src="/media/mountain-aid.jpg" alt="" />
-          <div className="sp-hero-shade" />
-          <div className="container sp-hero-copy">
-            <p className="kicker">{copy.heroKicker}</p>
-            <h1 className="page-title sp-hero-title">{copy.heroTitle}</h1>
-            <p className="sp-hero-lead">{copy.heroLead}</p>
-            <div className="sp-hero-actions">
-              <a className="btn btn-solid" href="#dossier">
-                {copy.ctaDossier}
-              </a>
-              <a className="btn btn-ghost" href="#partner">
-                {copy.ctaPartner}
-              </a>
+    <article className="sp-mag">
+      <header className="sp-mag-head">
+        <div className="container sp-mag-brand">
+          <A href="/" className="sp-mag-logo" aria-label="The Brotherhood">
+            <Logo eager />
+          </A>
+          <p className="sp-mag-kicker">{copy.heroKicker}</p>
+        </div>
+
+        <div className="container sp-mag-intro" data-reveal>
+          {loading ? (
+            <div className="sp-mag-skeleton" aria-hidden="true">
+              <i />
+              <i />
+              <i />
             </div>
-            <img className="sp-hero-lockup" src="/media/caravane-8-lockup.png" alt="Caravane — قافلة الدفء" />
-          </div>
-          <a className="hero-scroll" href="#about">
-            {copy.scroll}
-            <i />
-          </a>
+          ) : missing || !dossier ? (
+            <div className="sp-mag-empty">
+              <h1 className="page-title">{copy.dossierEmpty}</h1>
+              <p>{copy.metaDescription}</p>
+              <A href="/" className="btn btn-ghost">
+                {pack.notFound.back}
+              </A>
+            </div>
+          ) : (
+            <>
+              <p className="kicker">{[dossier.edition, dossier.year].filter(Boolean).join(' · ') || copy.heroKicker}</p>
+              <h1 className="page-title sp-mag-title">{dossier.title}</h1>
+              {dossier.description ? <p className="sp-mag-lead">{dossier.description}</p> : <p className="sp-mag-lead">{copy.heroLead}</p>}
+            </>
+          )}
         </div>
       </header>
 
-      <section className="sp-section is-light" id="about">
-        <div className="container sp-about">
-          <div data-reveal>
-            <p className="kicker">{copy.aboutKicker}</p>
-            <h2 className="h2">{copy.aboutTitle}</h2>
-            <p className="sp-founded">{copy.aboutFounded}</p>
-            {copy.about.map((paragraph) => (
-              <p key={paragraph.slice(0, 28)}>{paragraph}</p>
-            ))}
-          </div>
-          <figure className="sp-about-still" data-reveal>
-            <img src="/media/clinic-group.jpg" alt="" />
-          </figure>
-        </div>
-      </section>
-
-      <section className="sp-section" id="impact">
-        <div className="container">
-          <div className="sp-section-head" data-reveal>
-            <p className="kicker">{copy.impactKicker}</p>
-            <h2 className="h2">{copy.impactTitle}</h2>
-            <p className="lead">{copy.impactLead}</p>
-          </div>
-          {loading ? (
-            <div className="sp-impact-grid" aria-hidden="true">
-              {[0, 1, 2, 3].map((n) => (
-                <div key={n} className="sp-impact-ghost" />
-              ))}
-            </div>
-          ) : data.impact.length ? (
-            <ul className="sp-impact-grid">
-              {data.impact.map((metric, index) => (
-                <li key={metric.id} data-reveal style={{ '--d': index }}>
-                  <strong>{metric.value}</strong>
-                  <span>{metricLabel(metric.id)}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      </section>
-
-      <section className="sp-section is-light" id="opportunities">
-        <div className="container">
-          <div className="sp-section-head" data-reveal>
-            <p className="kicker">{copy.opportunitiesKicker}</p>
-            <h2 className="h2">{copy.opportunitiesTitle}</h2>
-            <p className="lead">{copy.opportunitiesLead}</p>
-          </div>
-          {!data.projects.length ? (
-            <p className="sp-empty" data-reveal>
-              {copy.opportunitiesEmpty}
-            </p>
-          ) : (
-            <div className="sp-exhibit">
-              {data.projects.map((item, index) => (
-                <article key={item.id} className={`sp-exhibit-row${index % 2 ? ' is-flip' : ''}`} data-reveal>
-                  <figure className="sp-exhibit-media">
-                    <img src={item.coverSrc || '/media/warmth-group.jpg'} alt="" />
-                  </figure>
-                  <div className="sp-exhibit-copy">
-                    <p className="kicker">
-                      {item.edition || item.year}
-                      {item.sponsorshipStatus ? <span className="sp-status">{copy.status[item.sponsorshipStatus] || item.sponsorshipStatus}</span> : null}
-                    </p>
-                    <h3>{item.title}</h3>
-                    {item.description ? <p>{item.description}</p> : null}
-                    {(item.dateLabel || item.location) && (
-                      <p className="sp-meta">
-                        {[item.dateLabel, item.location].filter(Boolean).join(' · ')}
-                      </p>
-                    )}
-                    {item.objectives?.length ? (
-                      <div className="sp-objectives">
-                        <p className="sp-objectives-label">{copy.objectives}</p>
-                        <ul>
-                          {item.objectives.map((objective) => (
-                            <li key={objective}>{objective}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                    {item.dossierSlug ? (
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() => {
-                          setActiveSlug(item.dossierSlug)
-                          document.getElementById('dossier')?.scrollIntoView({ behavior: 'smooth' })
-                        }}
-                      >
-                        {copy.viewDossier}
-                        <ArrowIcon />
-                      </button>
-                    ) : null}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="sp-section" id="dossier">
-        <div className="container">
-          <div className="sp-section-head" data-reveal>
-            <p className="kicker">{copy.dossierKicker}</p>
-            <h2 className="h2">{copy.dossierTitle}</h2>
-            <p className="lead">{copy.dossierLead}</p>
-          </div>
-          {featured ? (
-            <DossierViewer dossier={featured} copy={copy} shareBase={data.shareBase} autoOpen={Boolean(focusSlug && featured.slug === focusSlug)} />
-          ) : (
-            <p className="sp-empty" data-reveal>
-              {copy.dossierEmpty}
-            </p>
-          )}
-        </div>
-      </section>
-
-      <section className="sp-section is-light" id="archive">
-        <div className="container">
-          <div className="sp-section-head" data-reveal>
-            <p className="kicker">{copy.archiveKicker}</p>
-            <h2 className="h2">{copy.archiveTitle}</h2>
-            <p className="lead">{copy.archiveLead}</p>
-          </div>
-          <div className="sp-filters" data-reveal>
-            <label>
-              <span>{copy.filterYear}</span>
-              <select value={year} onChange={(event) => setYear(event.target.value)}>
-                <option value="">{copy.filterAll}</option>
-                {years.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>{copy.filterProject}</span>
-              <select value={project} onChange={(event) => setProject(event.target.value)}>
-                <option value="">{copy.filterAll}</option>
-                {projects.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>{copy.filterEdition}</span>
-              <select value={edition} onChange={(event) => setEdition(event.target.value)}>
-                <option value="">{copy.filterAll}</option>
-                {editions.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {!archive.length ? (
-            <p className="sp-empty" data-reveal>
-              {copy.archiveEmpty}
-            </p>
-          ) : (
-            <ul className="sp-archive">
-              {archive.map((item, index) => (
-                <li key={item.id} data-reveal style={{ '--d': index }}>
-                  <button
-                    type="button"
-                    className="sp-archive-item"
-                    onClick={() => {
-                      setActiveSlug(item.slug)
-                      document.getElementById('dossier')?.scrollIntoView({ behavior: 'smooth' })
-                    }}
-                  >
-                    <span className="sp-archive-year">{item.year || '—'}</span>
-                    <span className="sp-archive-body">
-                      <strong>{item.title}</strong>
-                      <small>{[item.projectName, item.edition].filter(Boolean).join(' · ')}</small>
-                    </span>
-                    <ArrowIcon />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
-
-      <section className="sp-section" id="benefits">
-        <div className="container">
-          <div className="sp-section-head" data-reveal>
-            <p className="kicker">{copy.benefitsKicker}</p>
-            <h2 className="h2">{copy.benefitsTitle}</h2>
-            <p className="lead">{copy.benefitsLead}</p>
-          </div>
-          <ol className="sp-benefits">
-            {copy.benefits.map((item, index) => (
-              <li key={item.title} data-reveal style={{ '--d': index }}>
-                <span className="sp-benefits-index">{String(index + 1).padStart(2, '0')}</span>
-                <div>
-                  <h3>{item.title}</h3>
-                  <p>{item.text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
-      {data.partners?.length ? (
-        <section className="sp-section is-light" id="partners">
-          <div className="container">
-            <div className="sp-section-head" data-reveal>
-              <p className="kicker">{copy.partnersKicker}</p>
-              <h2 className="h2">{copy.partnersTitle}</h2>
-            </div>
-            <ul className="sp-partners">
-              {data.partners.map((partner) => (
-                <li key={partner.id} data-reveal>
-                  {partner.logoSrc ? <img src={partner.logoSrc} alt={partner.name} /> : <span>{partner.name}</span>}
-                </li>
-              ))}
-            </ul>
+      {!loading && dossier ? (
+        <section className="sp-mag-reader" aria-label={dossier.title}>
+          <div className="container sp-mag-reader-frame" data-reveal>
+            <DossierViewer dossier={dossier} copy={copy} shareUrl={shareUrl} />
           </div>
         </section>
       ) : null}
 
-      <section className="sp-section" id="partner">
-        <div className="container sp-partner">
-          <div data-reveal>
-            <p className="kicker">{copy.partnerKicker}</p>
-            <h2 className="h2">{copy.partnerTitle}</h2>
-            <p className="lead">{copy.partnerLead}</p>
-            {data.settings?.contactEmail ? (
-              <p className="sp-email">
-                {copy.emailCta}{' '}
-                <a href={`mailto:${data.settings.contactEmail}`}>{data.settings.contactEmail}</a>
-              </p>
-            ) : null}
-            <SocialRow pack={pack.social} />
-          </div>
-          <div data-reveal>
-            <PartnerForm copy={copy} projects={data.projects} />
-          </div>
-        </div>
-      </section>
-
-      <section className="sp-section is-light sp-close">
-        <div className="container" data-reveal>
-          <h2 className="h2">{copy.heroTitle}</h2>
-          <div className="sp-hero-actions">
-            <a className="btn btn-solid" href="#dossier">
-              {copy.ctaDossier}
-            </a>
-            <A href="/about" className="btn btn-ghost">
-              {pack.nav.about}
-            </A>
-          </div>
-        </div>
-      </section>
+      {!loading && siblings.length > 1 ? (
+        <nav className="sp-mag-editions container" aria-label={copy.archiveTitle} data-reveal>
+          <p className="kicker">{copy.archiveKicker}</p>
+          <ul>
+            {siblings.map((item) => (
+              <li key={item.slug}>
+                <a
+                  href={`/sponsorship/${item.slug}`}
+                  className={dossier?.slug === item.slug ? 'is-on' : undefined}
+                  aria-current={dossier?.slug === item.slug ? 'page' : undefined}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    go(`/sponsorship/${item.slug}`)
+                  }}
+                >
+                  <strong>{item.title}</strong>
+                  <span>{[item.edition, item.year].filter(Boolean).join(' · ')}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ) : null}
     </article>
   )
 }

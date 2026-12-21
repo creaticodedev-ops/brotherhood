@@ -1,7 +1,8 @@
 export const SPONSORSHIP_COPY = {
   fr: {
-    title: 'Partenariats & sponsoring',
-    lead: 'Gérez les dossiers, projets, partenaires et demandes sans toucher au code.',
+    title: 'Dossiers de sponsoring',
+    lead: 'Publiez les dossiers PDF destinés aux partenaires et entreprises.',
+    saveFirst: 'Enregistrez d’abord le dossier, puis téléversez le PDF.',
     tabs: {
       dossiers: 'Dossiers',
       projects: 'Projets',
@@ -10,7 +11,7 @@ export const SPONSORSHIP_COPY = {
       analytics: 'Statistiques',
       settings: 'Réglages',
     },
-    new: 'Créer',
+    new: 'Nouveau dossier',
     save: 'Enregistrer',
     saving: 'Enregistrement…',
     delete: 'Supprimer',
@@ -90,8 +91,9 @@ export const SPONSORSHIP_COPY = {
     requestsOnly: 'Votre accès permet de traiter les demandes. Le reste du module est réservé à l’administration.',
   },
   en: {
-    title: 'Sponsorship & Partnerships',
-    lead: 'Manage dossiers, projects, partners and requests without changing code.',
+    title: 'Sponsorship dossiers',
+    lead: 'Publish PDF dossiers for corporate sponsors and partners.',
+    saveFirst: 'Save the dossier first, then upload the PDF.',
     tabs: {
       dossiers: 'Dossiers',
       projects: 'Projects',
@@ -100,7 +102,7 @@ export const SPONSORSHIP_COPY = {
       analytics: 'Analytics',
       settings: 'Settings',
     },
-    new: 'Create',
+    new: 'New dossier',
     save: 'Save',
     saving: 'Saving…',
     delete: 'Delete',
@@ -180,8 +182,9 @@ export const SPONSORSHIP_COPY = {
     requestsOnly: 'Your access covers partnership requests. The rest of the module is for administrators.',
   },
   ar: {
-    title: 'الرعاية والشراكات',
-    lead: 'إدارة الدوسيات والمشاريع والشركاء والطلبات دون تعديل الشيفرة.',
+    title: 'دوسيات الرعاية',
+    lead: 'انشر دوسيات PDF الموجهة للشركات والشركاء.',
+    saveFirst: 'احفظ الدوسية أولًا ثم ارفع ملف PDF.',
     tabs: {
       dossiers: 'الدوسيات',
       projects: 'المشاريع',
@@ -190,7 +193,7 @@ export const SPONSORSHIP_COPY = {
       analytics: 'الإحصاءات',
       settings: 'الإعدادات',
     },
-    new: 'إنشاء',
+    new: 'دوسية جديدة',
     save: 'حفظ',
     saving: 'جارٍ الحفظ…',
     delete: 'حذف',

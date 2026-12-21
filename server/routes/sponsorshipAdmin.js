@@ -366,7 +366,7 @@ sponsorshipAdminRouter.get('/dossiers/:id/share', requireManage, async (req, res
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' })
     const doc = await SponsorshipDossier.findById(req.params.id).lean()
     if (!doc) return res.status(404).json({ error: 'Not found' })
-    const url = `${publicSiteUrl()}/sponsorship/dossiers/${doc.slug}`
+    const url = `${publicSiteUrl()}/sponsorship/${doc.slug}`
     res.json({ url, slug: doc.slug, title: doc.title, status: doc.status })
   } catch (error) {
     next(error)
