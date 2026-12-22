@@ -1,5 +1,6 @@
 import './styles/fonts.css'
 import './styles/global.css'
+import './ui/controls.css'
 import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AppBoundary } from './AppBoundary'

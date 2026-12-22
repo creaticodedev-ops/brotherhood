@@ -3,6 +3,9 @@ import { TEAMS } from '../../../shared/eventProgram.js'
 import { publicUrl } from '../config/site'
 import { adminApi } from './api'
 import { prepareEventPoster } from './preparePoster'
+import { AdmSelect } from './FormControls'
+import { DateField } from './DatePicker'
+import { BhCheck, BhFile, BhTime } from '../ui/BhControls'
 import { useI18n } from '../i18n/I18nProvider'
 import './eventDesk.css'
 
@@ -469,13 +472,13 @@ export const EventDesk = ({ actor, canManage }) => {
       </header>
 
       <div className="event-toolbar">
-        <select aria-label={copy.title} value={currentId} onChange={(event) => setCurrentId(event.target.value)}>
-          {list.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.title} · {item.status}
-            </option>
-          ))}
-        </select>
+        <AdmSelect
+          ariaLabel={copy.title}
+          value={currentId}
+          clearable={false}
+          options={list.map((item) => ({ value: item.id, label: `${item.title} · ${item.status}` }))}
+          onChange={setCurrentId}
+        />
         <button type="button" className={`btn btn-sm ${dayMode ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setDayMode((value) => !value)}>
           {dayMode ? copy.exitDay : copy.day}
         </button>
@@ -534,7 +537,12 @@ export const EventDesk = ({ actor, canManage }) => {
               <span style={posterPhase === 'uploading' ? { width: `${Math.round(posterProgress * 100)}%` } : undefined} />
             </div>
           ) : null}
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" disabled={posterBusy || posterPhase === 'optimizing'} onChange={choosePoster} />
+          <BhFile
+            label={copy.posterTitle}
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
+            disabled={posterBusy || posterPhase === 'optimizing'}
+            onFiles={(files) => choosePoster({ target: { files } })}
+          />
           <div className="event-toolbar">
             <button type="button" className="btn btn-primary" disabled={!posterFile || posterBusy || posterPhase === 'optimizing'} onClick={savePoster}>
               {posterPhase === 'optimizing' ? copy.posterOptimizing : posterBusy ? copy.saving : copy.posterSave}
@@ -565,7 +573,7 @@ export const EventDesk = ({ actor, canManage }) => {
         >
           <label className="event-span">{copy.fields.title}<input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
           <label>{copy.fields.organizer}<input value={form.organizer} onChange={(event) => setForm({ ...form, organizer: event.target.value })} /></label>
-          <label>{copy.fields.date}<input type="date" value={form.eventDate} onChange={(event) => setForm({ ...form, eventDate: event.target.value })} /></label>
+          <label>{copy.fields.date}<DateField value={form.eventDate} onChange={(eventDate) => setForm({ ...form, eventDate })} /></label>
           <label>{copy.fields.location}<input value={form.location} onChange={(event) => setForm({ ...form, location: event.target.value })} /></label>
           <label className="event-span">{copy.fields.summary}<textarea rows="3" value={form.summary} onChange={(event) => setForm({ ...form, summary: event.target.value })} /></label>
           <label className="event-span">{copy.fields.parents}<textarea rows="3" value={form.parentInfo} onChange={(event) => setForm({ ...form, parentInfo: event.target.value })} /></label>
@@ -602,32 +610,37 @@ export const EventDesk = ({ actor, canManage }) => {
                     setForm({ ...form, phases })
                   }} /></label>
                   <label>{copy.fields.visibility}
-                    <select value={phase.visibility} onChange={(event) => {
-                      const phases = [...form.phases]
-                      phases[phaseIndex] = { ...phase, visibility: event.target.value }
-                      setForm({ ...form, phases })
-                    }}>
-                      <option value="public">{copy.public}</option>
-                      <option value="internal">{copy.internal}</option>
-                    </select>
+                    <AdmSelect
+                      value={phase.visibility}
+                      clearable={false}
+                      options={[{ value: 'public', label: copy.public }, { value: 'internal', label: copy.internal }]}
+                      onChange={(visibility) => {
+                        const phases = [...form.phases]
+                        phases[phaseIndex] = { ...phase, visibility }
+                        setForm({ ...form, phases })
+                      }}
+                    />
                   </label>
                   <label>{copy.days.event}
-                    <select value={phase.day} onChange={(event) => {
-                      const phases = [...form.phases]
-                      phases[phaseIndex] = { ...phase, day: event.target.value }
-                      setForm({ ...form, phases })
-                    }}>
-                      {Object.entries(copy.days).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                    </select>
+                    <AdmSelect
+                      value={phase.day}
+                      clearable={false}
+                      options={Object.entries(copy.days).map(([key, label]) => ({ value: key, label }))}
+                      onChange={(day) => {
+                        const phases = [...form.phases]
+                        phases[phaseIndex] = { ...phase, day }
+                        setForm({ ...form, phases })
+                      }}
+                    />
                   </label>
-                  <label>{copy.fields.start}<input value={phase.start} placeholder="14:00" onChange={(event) => {
+                  <label>{copy.fields.start}<BhTime value={phase.start} ariaLabel={copy.fields.start} onChange={(start) => {
                     const phases = [...form.phases]
-                    phases[phaseIndex] = { ...phase, start: event.target.value }
+                    phases[phaseIndex] = { ...phase, start }
                     setForm({ ...form, phases })
                   }} /></label>
-                  <label>{copy.fields.end}<input value={phase.end} placeholder="15:00" onChange={(event) => {
+                  <label>{copy.fields.end}<BhTime value={phase.end} ariaLabel={copy.fields.end} onChange={(end) => {
                     const phases = [...form.phases]
-                    phases[phaseIndex] = { ...phase, end: event.target.value }
+                    phases[phaseIndex] = { ...phase, end }
                     setForm({ ...form, phases })
                   }} /></label>
                 </div>
@@ -653,43 +666,47 @@ export const EventDesk = ({ actor, canManage }) => {
                       setForm({ ...form, phases })
                     }} /></label>
                     <div className="event-fields">
-                      <label>{copy.fields.start}<input value={item.start} onChange={(event) => {
+                      <label>{copy.fields.start}<BhTime value={item.start} ariaLabel={copy.fields.start} onChange={(start) => {
                         const phases = [...form.phases]
                         const activities = [...phase.activities]
-                        activities[index] = { ...item, start: event.target.value }
+                        activities[index] = { ...item, start }
                         phases[phaseIndex] = { ...phase, activities }
                         setForm({ ...form, phases })
                       }} /></label>
-                      <label>{copy.fields.end}<input value={item.end} onChange={(event) => {
+                      <label>{copy.fields.end}<BhTime value={item.end} ariaLabel={copy.fields.end} onChange={(end) => {
                         const phases = [...form.phases]
                         const activities = [...phase.activities]
-                        activities[index] = { ...item, end: event.target.value }
+                        activities[index] = { ...item, end }
                         phases[phaseIndex] = { ...phase, activities }
                         setForm({ ...form, phases })
                       }} /></label>
                       <label>{copy.fields.team}
-                        <select value={item.team} onChange={(event) => {
-                          const phases = [...form.phases]
-                          const activities = [...phase.activities]
-                          activities[index] = { ...item, team: event.target.value }
-                          phases[phaseIndex] = { ...phase, activities }
-                          setForm({ ...form, phases })
-                        }}>
-                          <option value="">—</option>
-                          {TEAMS.map((team) => <option key={team} value={team}>{copy.teams[team]}</option>)}
-                        </select>
+                        <AdmSelect
+                          value={item.team}
+                          placeholder="—"
+                          options={TEAMS.map((team) => ({ value: team, label: copy.teams[team] }))}
+                          onChange={(team) => {
+                            const phases = [...form.phases]
+                            const activities = [...phase.activities]
+                            activities[index] = { ...item, team }
+                            phases[phaseIndex] = { ...phase, activities }
+                            setForm({ ...form, phases })
+                          }}
+                        />
                       </label>
                       <label>{copy.fields.visibility}
-                        <select value={item.visibility} onChange={(event) => {
-                          const phases = [...form.phases]
-                          const activities = [...phase.activities]
-                          activities[index] = { ...item, visibility: event.target.value }
-                          phases[phaseIndex] = { ...phase, activities }
-                          setForm({ ...form, phases })
-                        }}>
-                          <option value="public">{copy.public}</option>
-                          <option value="internal">{copy.internal}</option>
-                        </select>
+                        <AdmSelect
+                          value={item.visibility}
+                          clearable={false}
+                          options={[{ value: 'public', label: copy.public }, { value: 'internal', label: copy.internal }]}
+                          onChange={(visibility) => {
+                            const phases = [...form.phases]
+                            const activities = [...phase.activities]
+                            activities[index] = { ...item, visibility }
+                            phases[phaseIndex] = { ...phase, activities }
+                            setForm({ ...form, phases })
+                          }}
+                        />
                       </label>
                     </div>
                     <label>{copy.fields.detail}<textarea rows="2" value={item.detail} onChange={(event) => {
@@ -755,24 +772,25 @@ export const EventDesk = ({ actor, canManage }) => {
                   <span className={`event-pill is-${task.status === 'blocked' ? 'blocked' : task.status}`}>{copy.status[task.status]}</span>
                   <span className={`event-pill${task.priority === 'urgent' ? ' is-urgent' : ''}`}>{copy.priority[task.priority]}</span>
                   {own ? (
-                    <select aria-label={copy.status.todo} value={task.status} onChange={(event) => patchTask(task, { status: event.target.value })}>
-                      {Object.entries(copy.status).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                    </select>
+                    <AdmSelect
+                      ariaLabel={copy.status.todo}
+                      value={task.status}
+                      clearable={false}
+                      options={Object.entries(copy.status).map(([key, label]) => ({ value: key, label }))}
+                      onChange={(status) => patchTask(task, { status })}
+                    />
                   ) : null}
                 </div>
                 {task.checklist?.length ? (
                   <ul>
                     {task.checklist.map((item) => (
                       <li key={item.id}>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={item.done}
-                            disabled={!own}
-                            onChange={() => patchTask(task, { checklist: task.checklist.map((entry) => (entry.id === item.id ? { ...entry, done: !entry.done } : entry)) })}
-                          />
-                          {item.label}
-                        </label>
+                        <BhCheck
+                          checked={item.done}
+                          disabled={!own}
+                          onChange={() => patchTask(task, { checklist: task.checklist.map((entry) => (entry.id === item.id ? { ...entry, done: !entry.done } : entry)) })}
+                          label={item.label}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -810,18 +828,22 @@ export const EventDesk = ({ actor, canManage }) => {
             }}>
               <label>{copy.fields.title}<input value={taskDraft.title} onChange={(event) => setTaskDraft({ ...taskDraft, title: event.target.value })} required /></label>
               <label>{copy.fields.team}
-                <select value={taskDraft.team} onChange={(event) => setTaskDraft({ ...taskDraft, team: event.target.value })}>
-                  <option value="">—</option>
-                  {TEAMS.map((team) => <option key={team} value={team}>{copy.teams[team]}</option>)}
-                </select>
+                <AdmSelect
+                  value={taskDraft.team}
+                  placeholder="—"
+                  options={TEAMS.map((team) => ({ value: team, label: copy.teams[team] }))}
+                  onChange={(team) => setTaskDraft({ ...taskDraft, team })}
+                />
               </label>
               <label>{copy.fields.assignee}
-                <select value={taskDraft.assigneeId} onChange={(event) => setTaskDraft({ ...taskDraft, assigneeId: event.target.value })}>
-                  <option value="">—</option>
-                  {roster.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-                </select>
+                <AdmSelect
+                  value={taskDraft.assigneeId}
+                  placeholder="—"
+                  options={roster.map((person) => ({ value: person.id, label: person.name }))}
+                  onChange={(assigneeId) => setTaskDraft({ ...taskDraft, assigneeId })}
+                />
               </label>
-              <label>{copy.fields.start}<input value={taskDraft.start} placeholder="08:00" onChange={(event) => setTaskDraft({ ...taskDraft, start: event.target.value })} /></label>
+              <label>{copy.fields.start}<BhTime value={taskDraft.start} ariaLabel={copy.fields.start} onChange={(start) => setTaskDraft({ ...taskDraft, start })} /></label>
               <label className="event-span">{copy.checks}<textarea rows="2" value={taskDraft.checklist} onChange={(event) => setTaskDraft({ ...taskDraft, checklist: event.target.value })} /></label>
               <button type="submit" className="btn btn-primary btn-sm">{copy.addTask}</button>
             </form>
@@ -855,8 +877,8 @@ export const EventDesk = ({ actor, canManage }) => {
             }}>
               <label>{copy.fields.noticeTitle}<input value={noticeDraft.title} onChange={(event) => setNoticeDraft({ ...noticeDraft, title: event.target.value })} required /></label>
               <label>{copy.fields.noticeBody}<textarea rows="3" value={noticeDraft.body} onChange={(event) => setNoticeDraft({ ...noticeDraft, body: event.target.value })} required /></label>
-              <label><input type="checkbox" checked={noticeDraft.urgent} onChange={(event) => setNoticeDraft({ ...noticeDraft, urgent: event.target.checked })} /> {copy.priority.urgent}</label>
-              <label><input type="checkbox" checked={noticeDraft.requiresAck} onChange={(event) => setNoticeDraft({ ...noticeDraft, requiresAck: event.target.checked })} /> {copy.ack}</label>
+              <BhCheck checked={noticeDraft.urgent} onChange={(urgent) => setNoticeDraft({ ...noticeDraft, urgent })} label={copy.priority.urgent} />
+              <BhCheck checked={noticeDraft.requiresAck} onChange={(requiresAck) => setNoticeDraft({ ...noticeDraft, requiresAck })} label={copy.ack} />
               <button type="submit" className="btn btn-primary btn-sm">{copy.addNotice}</button>
             </form>
           ) : null}

@@ -122,7 +122,7 @@ export const createMerchOrder = async (body, { ip = '' } = {}) => {
     stockReserved: true,
     stockReleased: false,
     idempotencyKey,
-    history: [{ action: 'created', detail: `From ${ip || 'public'} · planned ${plannedPaymentDate}`, author: 'public' }],
+    history: [{ action: 'created', detail: `created|${ip || 'public'}|${plannedPaymentDate}`, author: 'public' }],
   })
 
   try {

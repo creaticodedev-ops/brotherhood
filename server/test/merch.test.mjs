@@ -17,7 +17,7 @@ test('merch permissions are catalogued for staff and admin', () => {
 
 test('order and payment statuses are fixed pipelines', () => {
   assert.deepEqual(ORDER_STATUSES, ['new', 'confirmed', 'preparing', 'ready', 'shipped', 'delivered', 'cancelled'])
-  assert.deepEqual(PAYMENT_STATUSES, ['pending', 'confirmed', 'refunded', 'failed'])
+  assert.deepEqual(PAYMENT_STATUSES, ['pending', 'partial', 'confirmed', 'refunded', 'failed'])
 })
 
 test('order references are unique-looking Brotherhood codes', () => {

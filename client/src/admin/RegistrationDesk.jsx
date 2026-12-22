@@ -4,6 +4,8 @@ import { parseZonedInput, resolveRegistration, WINDOW_ZONE, WINDOW_ZONES } from 
 import { RegistrationClock } from '../site/Countdown'
 import { adminApi } from './api'
 import { DateField } from './DatePicker'
+import { AdmSelect } from './FormControls'
+import { BhCheck, BhRadio } from '../ui/BhControls'
 import { MembershipSettingsDesk } from './MembershipSettingsDesk'
 
 const EMPTY = {
@@ -275,20 +277,20 @@ export const RegistrationDesk = () => {
           </div>
 
           <label className="adm-window-toggle">
-            <input type="checkbox" checked={form.countdownVisible} onChange={(event) => set({ countdownVisible: event.target.checked })} />
-            <span>{form.countdownVisible ? copy.visible : copy.hidden}</span>
+            <BhCheck checked={form.countdownVisible} onChange={(countdownVisible) => set({ countdownVisible })} label={form.countdownVisible ? copy.visible : copy.hidden} />
           </label>
 
           <div className="adm-window-fields">
             <label className="adm-window-field is-wide" htmlFor="reg-zone">
               <span>{copy.zone}</span>
-              <select id="reg-zone" value={form.timeZone} onChange={(event) => set({ timeZone: event.target.value })}>
-                {WINDOW_ZONES.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </select>
+              <AdmSelect
+                value={form.timeZone}
+                clearable={false}
+                search
+                ariaLabel={copy.zone}
+                options={WINDOW_ZONES.map((zone) => ({ value: zone, label: zone }))}
+                onChange={(timeZone) => set({ timeZone })}
+              />
             </label>
             <div className="adm-window-field">
               <span id="reg-open-label">{copy.opens}</span>
@@ -316,13 +318,13 @@ export const RegistrationDesk = () => {
             </div>
             <label className="adm-window-field is-wide" htmlFor="reg-message">
               <span>{copy.message}</span>
-              <select id="reg-message" value={form.messagePreset} onChange={(event) => set({ messagePreset: event.target.value })}>
-                {Object.entries(copy.presets).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              <AdmSelect
+                value={form.messagePreset}
+                clearable={false}
+                ariaLabel={copy.message}
+                options={Object.entries(copy.presets).map(([key, label]) => ({ value: key, label }))}
+                onChange={(messagePreset) => set({ messagePreset })}
+              />
             </label>
           </div>
           {fieldError ? <p className="adm-window-error" role="alert">{fieldError === 'order' ? copy.order : copy.invalid}</p> : null}
@@ -336,8 +338,7 @@ export const RegistrationDesk = () => {
                 ['closed', copy.forceClosed],
               ].map(([value, label]) => (
                 <label key={value} className={form.override === value ? 'is-on' : ''}>
-                  <input type="radio" name="override" value={value} checked={form.override === value} onChange={() => set({ override: value })} />
-                  <span>{label}</span>
+                  <BhRadio name="override" value={value} checked={form.override === value} onChange={() => set({ override: value })} label={label} />
                 </label>
               ))}
             </div>

@@ -5,6 +5,7 @@ import { adminApi } from './api'
 import { fill, imageKey } from './contentCopy'
 import { ChevronIcon, CloseIcon, ExternalIcon } from './icons'
 import { StoryImages } from './StoryImages'
+import { AdmSelect } from './FormControls'
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const MAX_PARAGRAPHS = 12
@@ -342,14 +343,13 @@ export const StoryEditor = ({ copy, locale, categories, limits, library, story, 
               {field(
                 'category',
                 copy.fields.category,
-                <select value={form.category} onChange={(event) => set({ category: event.target.value })} aria-invalid={Boolean(errors.category) || undefined}>
-                  <option value="">{copy.fields.noCategory}</option>
-                  {options.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item[locale] || item.fr}
-                    </option>
-                  ))}
-                </select>,
+                <AdmSelect
+                  value={form.category}
+                  placeholder={copy.fields.noCategory}
+                  ariaLabel={copy.fields.category}
+                  options={options.map((item) => ({ value: item.id, label: item[locale] || item.fr }))}
+                  onChange={(category) => set({ category })}
+                />,
               )}
               {field('location', copy.fields.location, <input value={form.location} maxLength={120} dir="auto" onChange={(event) => set({ location: event.target.value })} />)}
               {field(

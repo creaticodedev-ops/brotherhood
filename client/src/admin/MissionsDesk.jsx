@@ -3,6 +3,7 @@ import { useI18n } from '../i18n/I18nProvider'
 import { adminApi } from './api'
 import { fill } from './contentCopy'
 import { DateField } from './DatePicker'
+import { AdmSelect } from './FormControls'
 import { formatCount, formatDate, formatMoney, parseAmount, relativeDay, relativeTime } from './format'
 import { useNow, useScrollHint } from './hooks'
 import { ArrowIcon, ChevronIcon, PlusIcon, SearchIcon } from './icons'
@@ -113,13 +114,12 @@ const MissionForm = ({ t, common, mission, onSaved, onCancel }) => {
         </div>
         <label className="cmd-field">
           <span>{t.form.status}</span>
-          <select value={form.status} onChange={set('status')}>
-            {STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {t.statuses[status]}
-              </option>
-            ))}
-          </select>
+          <AdmSelect
+            value={form.status}
+            clearable={false}
+            options={STATUSES.map((status) => ({ value: status, label: t.statuses[status] }))}
+            onChange={(status) => setForm((current) => ({ ...current, status }))}
+          />
         </label>
         <label className="cmd-field">
           <span>{t.form.budget}</span>
@@ -551,13 +551,13 @@ export const MissionsDesk = ({ intent = null, canManage = false, canFinance = fa
           </label>
           <label className="ops-select">
             <span className="sr-only">{t.sort.label}</span>
-            <select value={sort} onChange={(event) => setSort(event.target.value)} aria-label={t.sort.label}>
-              {Object.keys(SORTS).map((key) => (
-                <option key={key} value={key}>
-                  {t.sort.label} : {t.sort[key]}
-                </option>
-              ))}
-            </select>
+            <AdmSelect
+              value={sort}
+              clearable={false}
+              ariaLabel={t.sort.label}
+              options={Object.keys(SORTS).map((key) => ({ value: key, label: `${t.sort.label} : ${t.sort[key]}` }))}
+              onChange={setSort}
+            />
           </label>
         </div>
       </div>

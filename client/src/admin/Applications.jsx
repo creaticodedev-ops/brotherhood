@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import { adminApi } from './api'
 import { DateField } from './DatePicker'
+import { AdmSelect } from './FormControls'
+import { BhCheck } from '../ui/BhControls'
 import { formatClock, formatCount, formatDate, formatMoney, fullName } from './format'
 import { CheckIcon, ChevronIcon, CloseIcon, SearchIcon, SortIcon, TrashIcon, WhatsAppIcon } from './icons'
 import { STATUS_ORDER } from './hooks'
@@ -288,57 +290,53 @@ export const Applications = ({ version, fresh, onOpen, onChanged, canDelete = fa
           ) : null}
         </label>
         <div className="adm-selects">
-          <select value={sortId} onChange={(event) => {
-            const next = SORTS.find((item) => item.id === event.target.value)
-            if (next) setSort({ key: next.key, order: next.order })
-          }} aria-label={a('table.sort')}>
-            {SORTS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {a(`table.${item.label}`)}
-              </option>
-            ))}
-          </select>
-          <select value={offer} onChange={(event) => setOffer(event.target.value)} aria-label={a('table.offer')}>
-            <option value="">{a('table.allOffers')}</option>
-            {OFFERS.map((id) => (
-              <option key={id} value={id}>
-                {t(`offers.items.${id}.name`)}
-              </option>
-            ))}
-          </select>
-          <select value={duration} onChange={(event) => setDuration(event.target.value)} aria-label={a('table.duration')}>
-            <option value="">{a('table.allDurations')}</option>
-            {DURATIONS.map((id) => (
-              <option key={id} value={id}>
-                {t(`register.durations.${id}`)}
-              </option>
-            ))}
-          </select>
+          <AdmSelect
+            value={sortId}
+            clearable={false}
+            ariaLabel={a('table.sort')}
+            options={SORTS.map((item) => ({ value: item.id, label: a(`table.${item.label}`) }))}
+            onChange={(value) => {
+              const next = SORTS.find((item) => item.id === value)
+              if (next) setSort({ key: next.key, order: next.order })
+            }}
+          />
+          <AdmSelect
+            value={offer}
+            placeholder={a('table.allOffers')}
+            ariaLabel={a('table.offer')}
+            options={OFFERS.map((id) => ({ value: id, label: t(`offers.items.${id}.name`) }))}
+            onChange={setOffer}
+          />
+          <AdmSelect
+            value={duration}
+            placeholder={a('table.allDurations')}
+            ariaLabel={a('table.duration')}
+            options={DURATIONS.map((id) => ({ value: id, label: t(`register.durations.${id}`) }))}
+            onChange={setDuration}
+          />
         </div>
       </div>
 
       <div className="adm-filters">
         <label>
           <span>{a('table.gender')}</span>
-          <select value={gender} onChange={(event) => setGender(event.target.value)}>
-            <option value="">{a('table.allGenders')}</option>
-            {GENDERS.map((id) => (
-              <option key={id} value={id}>
-                {a(`genders.${id}`)}
-              </option>
-            ))}
-          </select>
+          <AdmSelect
+            value={gender}
+            placeholder={a('table.allGenders')}
+            ariaLabel={a('table.gender')}
+            options={GENDERS.map((id) => ({ value: id, label: a(`genders.${id}`) }))}
+            onChange={setGender}
+          />
         </label>
         <label>
           <span>{a('table.squad')}</span>
-          <select value={squad} onChange={(event) => setSquad(event.target.value)}>
-            <option value="">{a('table.allSquads')}</option>
-            {SQUADS.map((id) => (
-              <option key={id} value={id}>
-                {a(`squads.${id}`)}
-              </option>
-            ))}
-          </select>
+          <AdmSelect
+            value={squad}
+            placeholder={a('table.allSquads')}
+            ariaLabel={a('table.squad')}
+            options={SQUADS.map((id) => ({ value: id, label: a(`squads.${id}`) }))}
+            onChange={setSquad}
+          />
         </label>
         <label>
           <span>{a('table.from')}</span>
@@ -406,12 +404,11 @@ export const Applications = ({ version, fresh, onOpen, onChanged, canDelete = fa
             <thead>
               <tr>
                 <th scope="col" className="adm-col-check">
-                  <input
-                    type="checkbox"
+                  <BhCheck
                     checked={allEligibleSelected}
                     disabled={!eligibleOnPage.length}
                     onChange={toggleSelectAllEligible}
-                    aria-label={a('whatsapp.selectAll')}
+                    label={<span className="sr-only">{a('whatsapp.selectAll')}</span>}
                   />
                 </th>
                 {COLUMNS.map((column) => {
@@ -448,11 +445,10 @@ export const Applications = ({ version, fresh, onOpen, onChanged, canDelete = fa
                 >
                   <td className="adm-cell-check" onClick={(event) => event.stopPropagation()}>
                     {isWhatsAppEligible(item) ? (
-                      <input
-                        type="checkbox"
+                      <BhCheck
                         checked={selected.has(item.id)}
                         onChange={() => toggleSelect(item.id)}
-                        aria-label={a('whatsapp.selectOne', { name: fullName(item) })}
+                        label={<span className="sr-only">{a('whatsapp.selectOne', { name: fullName(item) })}</span>}
                       />
                     ) : (
                       <span className="adm-check-spacer" aria-hidden="true" />
@@ -576,13 +572,13 @@ export const Applications = ({ version, fresh, onOpen, onChanged, canDelete = fa
             <span>{a('table.results', { n: formatCount(data.total, locale) })}</span>
             <label className="adm-perpage">
               {a('table.perPage')}
-              <select value={limit} onChange={(event) => setLimit(Number(event.target.value))}>
-                {PAGE_SIZES.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
+              <AdmSelect
+                value={String(limit)}
+                clearable={false}
+                ariaLabel={a('table.perPage')}
+                options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
+                onChange={(value) => setLimit(Number(value))}
+              />
             </label>
             <span className="adm-pager-nav">
               <button type="button" className="adm-icon-btn is-sm is-prev" disabled={data.page <= 1} onClick={() => goTo(data.page - 1)} aria-label={a('table.prev')}>

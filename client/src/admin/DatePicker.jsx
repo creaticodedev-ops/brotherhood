@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n/I18nProvider'
 import { ChevronIcon } from './icons'
+import { AdmSelect } from './FormControls'
 import { useAdminText } from './strings'
 
 const INTL = { fr: 'fr-FR', en: 'en-GB', ar: 'ar-MA-u-nu-latn' }
@@ -353,21 +354,24 @@ export const DateField = ({ id, value, onChange, mode = 'date', min, max, timeZo
               <div className="adm-picker-time">
                 <span className="adm-picker-time-label">{a('picker.time')}</span>
                 <span className="adm-picker-time-fields" dir="ltr">
-                  <select aria-label={a('picker.hours')} value={selected?.h ?? 0} disabled={!selected} onChange={(event) => setTime({ h: Number(event.target.value) })}>
-                    {HOURS.map((h) => (
-                      <option key={h} value={h}>
-                        {pad(h)}
-                      </option>
-                    ))}
-                  </select>
+                  <AdmSelect
+                    ariaLabel={a('picker.hours')}
+                    value={String(selected?.h ?? 0)}
+                    disabled={!selected}
+                    clearable={false}
+                    options={HOURS.map((h) => ({ value: String(h), label: pad(h) }))}
+                    onChange={(value) => setTime({ h: Number(value) })}
+                  />
                   <span aria-hidden="true">:</span>
-                  <select aria-label={a('picker.minutes')} value={selected?.min ?? 0} disabled={!selected} onChange={(event) => setTime({ min: Number(event.target.value) })}>
-                    {MINUTES.map((m) => (
-                      <option key={m} value={m}>
-                        {pad(m)}
-                      </option>
-                    ))}
-                  </select>
+                  <AdmSelect
+                    ariaLabel={a('picker.minutes')}
+                    value={String(selected?.min ?? 0)}
+                    disabled={!selected}
+                    clearable={false}
+                    search
+                    options={MINUTES.map((m) => ({ value: String(m), label: pad(m) }))}
+                    onChange={(value) => setTime({ min: Number(value) })}
+                  />
                 </span>
                 {!selected ? <span className="adm-picker-hint">{a('picker.dateFirst')}</span> : null}
               </div>

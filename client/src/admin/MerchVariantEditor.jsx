@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { AdmSelect, AdmToggle, CmdField } from './FormControls'
+import { BhNumber } from '../ui/BhControls'
 import {
   COLOR_PRESETS,
   emptyAttribute,
@@ -219,11 +220,11 @@ export const MerchVariantEditor = ({ product, onChange, copy, onUpload, compact 
           <p className="adm-muted">{matrixHint}</p>
         </div>
         <div className="mh-bulk">
-          <input type="number" min="0" placeholder={copy.bulkPrice} value={bulkPrice} onChange={(e) => setBulkPrice(e.target.value)} />
+          <BhNumber min="0" placeholder={copy.bulkPrice} value={bulkPrice} onChange={setBulkPrice} />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => applyBulk('price', bulkPrice)}>
             {copy.applyPrice}
           </button>
-          <input type="number" min="0" placeholder={copy.bulkStock} value={bulkStock} onChange={(e) => setBulkStock(e.target.value)} />
+          <BhNumber min="0" placeholder={copy.bulkStock} value={bulkStock} onChange={setBulkStock} />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => applyBulk('stock', bulkStock)}>
             {copy.applyStock}
           </button>
@@ -257,10 +258,10 @@ export const MerchVariantEditor = ({ product, onChange, copy, onUpload, compact 
                   <input value={variant.sku || ''} onChange={(e) => updateVariant(variant.id, { sku: e.target.value })} />
                 </td>
                 <td>
-                  <input type="number" min="0" value={variant.price ?? 0} onChange={(e) => updateVariant(variant.id, { price: Number(e.target.value) })} />
+                  <BhNumber min="0" value={variant.price ?? 0} onChange={(value) => updateVariant(variant.id, { price: Number(value) || 0 })} />
                 </td>
                 <td>
-                  <input type="number" min="0" value={variant.stock ?? 0} onChange={(e) => updateVariant(variant.id, { stock: Number(e.target.value) })} />
+                  <BhNumber min="0" value={variant.stock ?? 0} onChange={(value) => updateVariant(variant.id, { stock: Number(value) || 0 })} />
                 </td>
                 <td>
                   <AdmToggle

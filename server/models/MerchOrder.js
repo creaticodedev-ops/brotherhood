@@ -1,7 +1,9 @@
 import mongoose from 'mongoose'
 
+import { presentPayments } from '../services/merchLedger.js'
+
 export const ORDER_STATUSES = ['new', 'confirmed', 'preparing', 'ready', 'shipped', 'delivered', 'cancelled']
-export const PAYMENT_STATUSES = ['pending', 'confirmed', 'refunded', 'failed']
+export const PAYMENT_STATUSES = ['pending', 'partial', 'confirmed', 'refunded', 'failed']
 
 const lineSchema = new mongoose.Schema(
   {
@@ -29,12 +31,35 @@ const historySchema = new mongoose.Schema(
   { _id: false },
 )
 
+const paymentSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true, maxlength: 40 },
+    amountCents: { type: Number, required: true, min: 1 },
+    paidAt: { type: String, default: '', maxlength: 10 },
+    method: { type: String, default: '', maxlength: 40 },
+    reference: { type: String, default: '', maxlength: 80 },
+    note: { type: String, default: '', maxlength: 300 },
+    status: { type: String, enum: ['confirmed', 'reversed'], default: 'confirmed' },
+    recordedBy: { type: String, default: '', maxlength: 80 },
+    recordedAt: { type: Date, default: Date.now },
+    reversedBy: { type: String, default: '', maxlength: 80 },
+    reversedAt: { type: Date, default: null },
+    reversalReason: { type: String, default: '', maxlength: 300 },
+    idempotencyKey: { type: String, default: '', maxlength: 80 },
+    correctionOf: { type: String, default: '', maxlength: 40 },
+  },
+  { _id: false },
+)
+
 const merchOrderSchema = new mongoose.Schema(
   {
     reference: { type: String, required: true, unique: true, maxlength: 32 },
     status: { type: String, enum: ORDER_STATUSES, default: 'new', index: true },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: 'pending', index: true },
     paymentMethod: { type: String, default: 'cod', maxlength: 40 },
+    payments: { type: [paymentSchema], default: [] },
+    collectedCents: { type: Number, default: 0, min: 0 },
+    paymentRevision: { type: Number, default: 0, min: 0 },
     customer: {
       firstName: { type: String, required: true, maxlength: 80 },
       lastName: { type: String, required: true, maxlength: 80 },
@@ -112,8 +137,14 @@ export const toOrder = (doc, { publicView = false } = {}) => {
       plannedPaymentDate: doc.plannedPaymentDate || '',
     }
   }
+  const ledger = presentPayments(doc)
   return {
     ...base,
+    paymentStatus: ledger.paymentStatus,
+    collected: ledger.collected,
+    remaining: ledger.remaining,
+    paymentOverdue: ledger.paymentOverdue,
+    payments: ledger.payments,
     customer: { ...doc.customer },
     notes: doc.notes || '',
     stockReserved: Boolean(doc.stockReserved),

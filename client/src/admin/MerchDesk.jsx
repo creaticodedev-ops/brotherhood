@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import { adminApi } from './api'
 import { AdmSelect, AdmUpload, CmsSwitch, CmdField, DeskShell } from './FormControls'
+import { BhNumber } from '../ui/BhControls'
 import { ChevronIcon } from './icons'
 import { MERCH_COPY } from './merchCopy'
 import { MerchOrders } from './MerchOrders'
@@ -333,25 +334,23 @@ export const MerchDesk = ({ intent, can }) => {
               <h2 id="mh-pricing">{copy.sectionPricing}</h2>
               <div className="cms-fields">
                 <CmdField label={copy.basePrice}>
-                  <input
-                    type="number"
+                  <BhNumber
                     min="0"
                     value={editing.basePrice ?? 0}
-                    onChange={(event) => setEditing((prev) => ({ ...prev, basePrice: Number(event.target.value) }))}
+                    onChange={(value) => setEditing((prev) => ({ ...prev, basePrice: Number(value) || 0 }))}
                   />
                 </CmdField>
                 <CmdField label={copy.compareAt}>
-                  <input
-                    type="number"
+                  <BhNumber
                     min="0"
                     value={editing.compareAtPrice ?? ''}
-                    onChange={(event) =>
-                      setEditing((prev) => ({ ...prev, compareAtPrice: event.target.value === '' ? null : Number(event.target.value) }))
+                    onChange={(value) =>
+                      setEditing((prev) => ({ ...prev, compareAtPrice: value === '' ? null : Number(value) }))
                     }
                   />
                 </CmdField>
                 <CmdField label={copy.sort}>
-                  <input type="number" value={editing.sort ?? 0} onChange={(event) => setEditing((prev) => ({ ...prev, sort: Number(event.target.value) }))} />
+                  <BhNumber value={editing.sort ?? 0} onChange={(value) => setEditing((prev) => ({ ...prev, sort: Number(value) || 0 }))} />
                 </CmdField>
                 <CmdField label={copy.collection} wide>
                   <AdmSelect
@@ -530,6 +529,10 @@ export const MerchDesk = ({ intent, can }) => {
                   <article>
                     <p className="kicker">{copy.moneyPending}</p>
                     <strong>{money(summary.money?.pendingPayment, summary.money?.currency)}</strong>
+                  </article>
+                  <article>
+                    <p className="kicker">{copy.moneyOverdue}</p>
+                    <strong>{money(summary.money?.overdueBalance, summary.money?.currency)}</strong>
                   </article>
                 </>
               ) : null}
@@ -857,7 +860,7 @@ export const MerchDesk = ({ intent, can }) => {
                       />
                     </CmdField>
                     <CmdField label={copy.delta}>
-                      <input value={adjust.delta} onChange={(event) => setAdjust((prev) => ({ ...prev, delta: event.target.value }))} required />
+                      <BhNumber value={adjust.delta} required onChange={(delta) => setAdjust((prev) => ({ ...prev, delta }))} />
                     </CmdField>
                     <CmdField label={copy.reason}>
                       <input value={adjust.note} onChange={(event) => setAdjust((prev) => ({ ...prev, note: event.target.value }))} />
@@ -918,11 +921,10 @@ export const MerchDesk = ({ intent, can }) => {
                 <input value={settings.currency || 'MAD'} onChange={(event) => setSettings((prev) => ({ ...prev, currency: event.target.value }))} />
               </CmdField>
               <CmdField label={copy.threshold}>
-                <input
-                  type="number"
+                <BhNumber
                   min="0"
                   value={settings.lowStockThreshold ?? 5}
-                  onChange={(event) => setSettings((prev) => ({ ...prev, lowStockThreshold: Number(event.target.value) }))}
+                  onChange={(value) => setSettings((prev) => ({ ...prev, lowStockThreshold: Number(value) || 0 }))}
                 />
               </CmdField>
               <CmdField label={copy.contactPhone}>

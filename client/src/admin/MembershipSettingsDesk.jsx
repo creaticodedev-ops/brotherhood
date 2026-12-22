@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
+import { BhNumber, BhRadio } from '../ui/BhControls'
 import { adminApi } from './api'
 
 const EMPTY = {
@@ -142,8 +143,7 @@ export const MembershipSettingsDesk = () => {
       <div className="adm-window-choices" style={{ marginBottom: 16 }}>
         {['fr', 'en', 'ar'].map((code) => (
           <label key={code} className={lang === code ? 'is-on' : ''}>
-            <input type="radio" name="ms-lang" checked={lang === code} onChange={() => setLang(code)} />
-            <span>{copy.locales[code]}</span>
+            <BhRadio name="ms-lang" value={code} checked={lang === code} onChange={() => setLang(code)} label={copy.locales[code]} />
           </label>
         ))}
       </div>
@@ -161,7 +161,7 @@ export const MembershipSettingsDesk = () => {
         </label>
         <label className="adm-window-field" htmlFor="ms-amount">
           <span>{copy.amount}</span>
-          <input id="ms-amount" type="number" min={1} step={1} value={form.paymentAmount} onChange={(event) => setForm((c) => ({ ...c, paymentAmount: Number(event.target.value) }))} />
+          <BhNumber id="ms-amount" min={1} step={1} value={form.paymentAmount} onChange={(value) => setForm((c) => ({ ...c, paymentAmount: Number(value) || 0 }))} />
         </label>
         <label className="adm-window-field" htmlFor="ms-currency">
           <span>{copy.currency}</span>
@@ -169,7 +169,7 @@ export const MembershipSettingsDesk = () => {
         </label>
         <label className="adm-window-field" htmlFor="ms-expiry">
           <span>{copy.expiry}</span>
-          <input id="ms-expiry" type="number" min={1} max={90} value={form.linkExpiryDays} onChange={(event) => setForm((c) => ({ ...c, linkExpiryDays: Number(event.target.value) }))} />
+          <BhNumber id="ms-expiry" min={1} max={90} value={form.linkExpiryDays} onChange={(value) => setForm((c) => ({ ...c, linkExpiryDays: Number(value) || 0 }))} />
         </label>
       </div>
 

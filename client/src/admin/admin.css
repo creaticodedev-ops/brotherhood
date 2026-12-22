@@ -618,6 +618,7 @@ html[lang='ar'] :is(:is(.adm-login, .adm-pass-form) .field label, .adm-login-sta
 .adm {
   min-height: 100vh;
   min-height: 100dvh;
+  overflow-x: clip;
   background:
     radial-gradient(60% 40% at 100% 0%, rgba(200, 16, 46, 0.07), transparent 70%),
     var(--black);
@@ -932,6 +933,7 @@ html[lang='ar'] .adm-live {
 .adm-content {
   width: 100%;
   max-width: 1440px;
+  min-width: 0;
   margin-inline: auto;
   padding: clamp(28px, 4vw, 48px) var(--gutter) 80px;
 }
@@ -1788,6 +1790,13 @@ html[lang='ar'] .adm-panel-head h2 {
   flex-wrap: wrap;
   gap: 12px;
 }
+.adm-selects .adm-select,
+.adm-filters .adm-select,
+.adm-perpage .adm-select,
+.event-toolbar .adm-select,
+.ops-select .adm-select {
+  min-width: 11.5rem;
+}
 
 @media (max-width: 720px) {
   .adm-selects {
@@ -2493,6 +2502,7 @@ tr:hover .adm-open {
   position: fixed;
   inset: 0;
   z-index: 80;
+  overflow: hidden;
 }
 
 .adm-notes-root:not(.is-open) {
@@ -2972,9 +2982,14 @@ html[lang='ar'] .adm-notes-head h2 {
 
 .adm-tabs {
   display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding: 3px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
 }
 
 .adm-tabs button {
@@ -4749,6 +4764,7 @@ html[lang='ar'] .adm-picker-grid th {
   font-weight: 600;
 }
 
+.adm-picker-time-fields .adm-select,
 .adm-picker-time-fields select {
   width: 72px;
   height: 44px;
@@ -9612,19 +9628,70 @@ html[lang='ar'] .ops-table th {
 .mh-orders-actions { display: flex; gap: 0.45rem; margin-inline-start: auto; }
 .mh-table-wrap {
   overflow: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--line-strong, rgba(255, 255, 255, 0.1));
   border-radius: 12px;
 }
 .mh-table {
   width: 100%;
-  border-collapse: collapse;
-  min-width: 74rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 78rem;
 }
+.mh-table th.is-actions,
+.mh-table td.is-actions,
+.mh-table th:first-child,
+.mh-table td:first-child {
+  position: sticky;
+  z-index: 2;
+  background: #101312;
+}
+.mh-table th.is-actions,
+.mh-table td.is-actions {
+  inset-inline-end: 0;
+  box-shadow: -10px 0 16px rgba(0, 0, 0, 0.18);
+}
+.mh-table th:first-child,
+.mh-table td:first-child {
+  inset-inline-start: 0;
+  box-shadow: 10px 0 16px rgba(0, 0, 0, 0.18);
+}
+.mh-table th:nth-child(1),
+.mh-table td:nth-child(1) { min-width: 8.6rem; }
+.mh-table th:nth-child(2),
+.mh-table td:nth-child(2) { min-width: 8.4rem; }
+.mh-table td.is-money,
+.mh-table th.is-money { min-width: 6.4rem; white-space: nowrap; }
+.mh-table td.is-date,
+.mh-table th.is-date { min-width: 8.4rem; white-space: nowrap; }
+.mh-table td.is-pay,
+.mh-table th.is-pay { min-width: 9.2rem; }
+.mh-pay-form {
+  display: grid;
+  gap: 0.65rem;
+}
+.mh-pay-form .adm-field,
+.mh-pay-list { display: grid; gap: 0.55rem; }
+.mh-pay-row {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.mh-pay-row.is-reversed { opacity: 0.62; }
+.mh-pay-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.mh-status.is-partial { background: rgba(120, 168, 255, 0.14); color: #b7ceff; }
+.mh-status.is-overdue { background: rgba(255, 41, 72, 0.16); color: #ff9aaa; }
 .mh-matrix.mh-table { min-width: 0; }
 .mh-table td.is-nowrap,
 .mh-table th { white-space: nowrap; }
-.mh-table td.is-product { min-width: 12rem; max-width: 16rem; }
-.mh-table td.is-product .mh-line-stack span { white-space: normal; }
+.mh-table td.is-product { min-width: 12rem; max-width: 16rem; overflow: hidden; }
+.mh-table td.is-product .mh-line-stack,
+.mh-table td.is-product .mh-line-stack span { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .mh-table th,
 .mh-table td {
   padding: 0.75rem 0.8rem;
@@ -9779,6 +9846,14 @@ html[lang='ar'] .ops-table th {
   .mh-overview-grid,
   .mh-order-controls { grid-template-columns: 1fr; }
   .mh-table { min-width: 0; }
+  .mh-table td.is-product { min-width: 0; max-width: none; overflow: visible; }
+  .mh-table th.is-actions,
+  .mh-table td.is-actions,
+  .mh-table th:first-child,
+  .mh-table td:first-child {
+    position: static;
+    box-shadow: none;
+  }
   .mh-table thead { display: none; }
   .mh-table,
   .mh-table tbody,
@@ -9790,7 +9865,7 @@ html[lang='ar'] .ops-table th {
   }
   .mh-table td {
     display: grid;
-    grid-template-columns: 7.5rem 1fr;
+    grid-template-columns: minmax(8.4rem, 46%) minmax(0, 1fr);
     gap: 0.6rem;
     border: 0;
     padding: 0.28rem 0.8rem;
@@ -9799,8 +9874,16 @@ html[lang='ar'] .ops-table th {
     content: attr(data-label);
     color: rgba(244, 245, 243, 0.45);
     font-size: 0.74rem;
+    overflow-wrap: anywhere;
   }
   .mh-order-panel { width: 100%; }
+}
+
+@media (max-width: 420px) {
+  .mh-table td {
+    grid-template-columns: 1fr;
+    gap: 0.12rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -9808,9 +9891,12 @@ html[lang='ar'] .ops-table th {
   .mh-order-scrim,
   .mh-order-panel,
   .mh-product-card,
-  .mh-tabs button {
+  .mh-tabs button,
+  .adm-tabs,
+  .mh-table-wrap {
     animation: none !important;
     transition: none !important;
     transform: none !important;
+    scroll-behavior: auto;
   }
 }

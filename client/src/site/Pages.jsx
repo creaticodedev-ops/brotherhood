@@ -6,6 +6,7 @@ import { SOCIAL_LINKS, publicUrl } from '../config/site'
 import { loadStories, loadStory } from './api'
 import { Gallery } from './Gallery'
 import { A, Lightbox, useCopy, usePageMeta } from './ui'
+import { BhSelect } from '../ui/BhControls'
 
 const useQuery = () => {
   const read = () => Object.fromEntries(new URLSearchParams(window.location.search))
@@ -90,12 +91,14 @@ export const Archive = ({ kind }) => {
           </button>
         ))}
         {years.length ? (
-          <select aria-label={pack.archive.year} value={query.year || ''} onChange={(event) => write({ year: event.target.value, q })}>
-            <option value="">{pack.archive.allYears}</option>
-            {years.map((year) => (
-              <option key={year}>{year}</option>
-            ))}
-          </select>
+          <BhSelect
+            ariaLabel={pack.archive.year}
+            value={query.year || ''}
+            placeholder={pack.archive.allYears}
+            clearable
+            options={years.map((year) => ({ value: String(year), label: String(year) }))}
+            onChange={(year) => write({ year, q })}
+          />
         ) : null}
         <span className="filter-count">{label.replace('{{n}}', String(state.items.length))}</span>
       </form>

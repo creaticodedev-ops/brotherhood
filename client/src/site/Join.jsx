@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n/I18nProvider'
 import { DEFAULT_COUNTRY, dialCode, parsePhone } from '../landing/overlays/phone'
 import { PhoneField } from '../landing/overlays/PhoneField'
+import { BhNumber } from '../ui/BhControls'
 import '../landing/overlays/overlays.css'
 import { MEMBERSHIP_LAUNCH } from '../config/site'
 import { submitApplication } from './api'
@@ -439,7 +440,11 @@ export const Join = () => {
 
   const input = (id, type = 'text') => (
     <Field id={id} label={copy.fields[id]} error={errors[id]}>
-      <input id={id} name={id} type={type} value={values[id]} autoComplete="on" onChange={(event) => set({ [id]: event.target.value })} />
+      {type === 'number' ? (
+        <BhNumber id={id} value={values[id]} onChange={(value) => set({ [id]: value })} ariaLabel={copy.fields[id]} />
+      ) : (
+        <input id={id} name={id} type={type} value={values[id]} autoComplete="on" onChange={(event) => set({ [id]: event.target.value })} />
+      )}
     </Field>
   )
 

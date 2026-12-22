@@ -4,6 +4,7 @@ import { MEMBERSHIP_LAUNCH } from '../config/site'
 import { useI18n } from '../i18n/I18nProvider'
 import { adminApi } from './api'
 import { CONTENT_COPY, fill } from './contentCopy'
+import { AdmSelect } from './FormControls'
 import { ChevronIcon, SearchIcon } from './icons'
 import { useOpsCopy } from './opsCopy'
 import { ErrorState, LoadingState } from './parts'
@@ -175,24 +176,25 @@ export const ContentDesk = ({ intent = null }) => {
         <div className="cms-filters adm-filters">
           <label>
             <span className="sr-only">{copy.filters.all}</span>
-            <select value={status} onChange={(event) => setStatus(event.target.value)} disabled={Boolean(ordering)}>
-              {['', 'published', 'draft', 'featured'].map((value) => (
-                <option key={value || 'all'} value={value}>
-                  {value ? copy.filters[value] : copy.filters.all}
-                </option>
-              ))}
-            </select>
+            <AdmSelect
+              value={status}
+              disabled={Boolean(ordering)}
+              placeholder={copy.filters.all}
+              ariaLabel={copy.filters.all}
+              options={['published', 'draft', 'featured'].map((value) => ({ value, label: copy.filters[value] }))}
+              onChange={setStatus}
+            />
           </label>
           <label>
             <span className="sr-only">{copy.allCategories}</span>
-            <select value={category} onChange={(event) => setCategory(event.target.value)} disabled={Boolean(ordering)}>
-              <option value="">{copy.allCategories}</option>
-              {(categories[kind] || []).map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item[locale] || item.fr}
-                </option>
-              ))}
-            </select>
+            <AdmSelect
+              value={category}
+              disabled={Boolean(ordering)}
+              placeholder={copy.allCategories}
+              ariaLabel={copy.allCategories}
+              options={(categories[kind] || []).map((item) => ({ value: item.id, label: item[locale] || item.fr }))}
+              onChange={setCategory}
+            />
           </label>
         </div>
         {!ordering ? (

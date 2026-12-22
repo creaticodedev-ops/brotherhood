@@ -256,6 +256,11 @@ export const adminApi = {
   },
   merchOrder: (id, signal) => request(`/merch/orders/${encodeURIComponent(id)}`, { signal }),
   updateMerchOrder: (id, body) => request(`/merch/orders/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  recordMerchPayment: (id, body) => request(`/merch/orders/${encodeURIComponent(id)}/payments`, { method: 'POST', body }),
+  reverseMerchPayment: (id, paymentId, body) =>
+    request(`/merch/orders/${encodeURIComponent(id)}/payments/${encodeURIComponent(paymentId)}/reverse`, { method: 'POST', body }),
+  correctMerchPayment: (id, paymentId, body) =>
+    request(`/merch/orders/${encodeURIComponent(id)}/payments/${encodeURIComponent(paymentId)}/correct`, { method: 'POST', body }),
   merchSettings: (signal) => request('/merch/settings', { signal }),
   saveMerchSettings: (body) => request('/merch/settings', { method: 'PUT', body }),
   uploadMerchMedia: (blob, onProgress) =>

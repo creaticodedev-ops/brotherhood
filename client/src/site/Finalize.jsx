@@ -7,6 +7,7 @@ import { finalizeApi } from './finalizeApi'
 import { FINALIZE_COPY, fill } from './finalizeCopy'
 import '../landing/overlays/overlays.css'
 import './finalize.css'
+import { BhCheck, BhFile } from '../ui/BhControls'
 
 const STEPS = ['info', 'terms', 'payment', 'review', 'complete']
 const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
@@ -226,10 +227,9 @@ const TermsStep = ({ item, copy, locale, onSaved, busy, setBusy, setError }) => 
           <p key={index}>{block}</p>
         ))}
       </article>
-      <label className="fz-check">
-        <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
-        <span>{copy.terms.accept}</span>
-      </label>
+      <div className="fz-check">
+        <BhCheck checked={accepted} onChange={setAccepted} label={copy.terms.accept} />
+      </div>
       {localError ? (
         <p className="field-error" role="alert">
           {localError}
@@ -324,12 +324,13 @@ const PaymentStep = ({ item, copy, locale, onSaved, busy, setBusy, setError }) =
           {fill(copy.payment.rejectedLead, { reason: item.payment.rejectReason || '—' })}
         </p>
       ) : null}
-      <label className="fz-upload">
-        <span className="fz-upload-title">{copy.payment.upload}</span>
-        <span className="fz-upload-hint">{copy.payment.uploadHint}</span>
-        <span className="btn btn-ghost fz-upload-btn">{file ? file.name : copy.payment.choose}</span>
-        <input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" onChange={onFile} />
-      </label>
+      <BhFile
+        label={file ? file.name : copy.payment.choose}
+        hint={copy.payment.uploadHint}
+        accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+        fileName={file ? file.name : copy.payment.upload}
+        onFiles={(files) => onFile({ target: { files } })}
+      />
       {busy && progress > 0 ? (
         <div className="fz-progress" aria-hidden="true">
           <i style={{ width: `${Math.round(progress * 100)}%` }} />

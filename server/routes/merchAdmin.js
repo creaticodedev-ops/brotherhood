@@ -4,6 +4,8 @@ import { recordAudit } from '../models/AuditEvent.js'
 import { MerchCollection, toCollection } from '../models/MerchCollection.js'
 import { MerchInventoryMovement, toMovement } from '../models/MerchInventoryMovement.js'
 import { MerchOrder, ORDER_STATUSES, PAYMENT_STATUSES, toOrder } from '../models/MerchOrder.js'
+import { ledgerSnapshot } from '../services/merchLedger.js'
+import { correctOrderPayment, recordOrderPayment, reverseOrderPayment } from '../services/merchPayments.js'
 import { MerchProduct, PRODUCT_KINDS, toProduct } from '../models/MerchProduct.js'
 import { loadMerchSettings, toMerchSettings } from '../models/MerchSettings.js'
 import { can, currentActor } from '../services/adminAuth.js'
@@ -143,19 +145,22 @@ merchAdminRouter.get('/summary', gate('merch.analytics', 'merch.orders', 'merch.
     const settings = await loadMerchSettings()
     const [products, orders, low] = await Promise.all([
       MerchProduct.find().select('title slug variants published').lean(),
-      MerchOrder.find().select('status paymentStatus total createdAt').lean(),
+      MerchOrder.find().select('status paymentStatus total createdAt plannedPaymentDate payments collectedCents').lean(),
       MerchProduct.find({ published: true }).lean(),
     ])
     const byStatus = Object.fromEntries(ORDER_STATUSES.map((status) => [status, 0]))
     let pendingPayment = 0
     let confirmedPayment = 0
     let expected = 0
+    let overdueBalance = 0
     for (const order of orders) {
       byStatus[order.status] = (byStatus[order.status] || 0) + 1
-      if (order.paymentStatus === 'confirmed') confirmedPayment += order.total || 0
-      else if (order.paymentStatus === 'pending' && order.status !== 'cancelled') {
-        pendingPayment += order.total || 0
-        expected += order.total || 0
+      const snap = ledgerSnapshot(order)
+      confirmedPayment += snap.collected
+      if (order.status !== 'cancelled' && snap.status !== 'refunded' && snap.status !== 'failed') {
+        pendingPayment += snap.remaining
+        expected += snap.remaining
+        if (snap.overdue) overdueBalance += snap.remaining
       }
     }
     const threshold = settings.lowStockThreshold ?? 5
@@ -180,6 +185,7 @@ merchAdminRouter.get('/summary', gate('merch.analytics', 'merch.orders', 'merch.
         confirmedPayment: Math.round(confirmedPayment * 100) / 100,
         pendingPayment: Math.round(pendingPayment * 100) / 100,
         expected: Math.round(expected * 100) / 100,
+        overdueBalance: Math.round(overdueBalance * 100) / 100,
         currency: settings.currency || 'MAD',
       },
       lowStock: lowStock.slice(0, 20),
@@ -447,20 +453,43 @@ merchAdminRouter.get('/inventory/movements', gate('merch.inventory'), async (req
   }
 })
 
+const financeVisible = (actor) => can(actor, 'merch.finance') || can(actor, '*')
+
+const presentAdminOrder = (doc, actor) => {
+  const item = toOrder(doc)
+  if (!financeVisible(actor)) {
+    delete item.subtotal
+    delete item.total
+    delete item.deliveryFee
+    delete item.collected
+    delete item.remaining
+    delete item.payments
+    item.lines = (item.lines || []).map((line) => {
+      const next = { ...line }
+      delete next.unitPrice
+      delete next.lineTotal
+      return next
+    })
+  }
+  return item
+}
+
 const orderFilterFromQuery = (query) => {
   const filter = {}
   if (ORDER_STATUSES.includes(query.status)) filter.status = query.status
   if (PAYMENT_STATUSES.includes(query.paymentStatus)) filter.paymentStatus = query.paymentStatus
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
   const windowKey = text(query.paymentWindow, 20)
+  const outstanding = { $in: ['pending', 'partial'] }
   if (windowKey === 'overdue') {
-    filter.paymentStatus = filter.paymentStatus || 'pending'
+    filter.paymentStatus = filter.paymentStatus || outstanding
+    if (!filter.status) filter.status = { $ne: 'cancelled' }
     filter.plannedPaymentDate = { $gt: '', $lt: today }
   } else if (windowKey === 'upcoming') {
-    filter.paymentStatus = filter.paymentStatus || 'pending'
+    filter.paymentStatus = filter.paymentStatus || outstanding
     filter.plannedPaymentDate = { $gt: today }
   } else if (windowKey === 'today') {
-    filter.paymentStatus = filter.paymentStatus || 'pending'
+    filter.paymentStatus = filter.paymentStatus || outstanding
     filter.plannedPaymentDate = today
   }
   const planned = text(query.plannedPaymentDate, 10)
@@ -483,17 +512,8 @@ merchAdminRouter.get('/orders', gate('merch.orders', 'merch.finance'), async (re
   try {
     const filter = orderFilterFromQuery(req.query)
     const docs = await MerchOrder.find(filter).sort({ createdAt: -1 }).limit(300).lean()
-    const canFinance = can(req.actor, 'merch.finance') || can(req.actor, '*')
     res.json({
-      items: docs.map((doc) => {
-        const item = toOrder(doc)
-        if (!canFinance) {
-          delete item.subtotal
-          delete item.total
-          delete item.deliveryFee
-        }
-        return item
-      }),
+      items: docs.map((doc) => presentAdminOrder(doc, req.actor)),
     })
   } catch (error) {
     next(error)
@@ -505,7 +525,7 @@ merchAdminRouter.get('/orders/:id', gate('merch.orders', 'merch.finance'), async
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' })
     const doc = await MerchOrder.findById(req.params.id).lean()
     if (!doc) return res.status(404).json({ error: 'Not found' })
-    res.json({ item: toOrder(doc) })
+    res.json({ item: presentAdminOrder(doc, req.actor) })
   } catch (error) {
     next(error)
   }
@@ -516,15 +536,11 @@ merchAdminRouter.patch('/orders/:id', gate('merch.orders'), async (req, res, nex
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' })
     const doc = await MerchOrder.findById(req.params.id)
     if (!doc) return res.status(404).json({ error: 'Not found' })
+    if (req.body?.paymentStatus) {
+      return res.status(422).json({ error: 'Payment status is derived from recorded payments' })
+    }
     if (req.body?.status && ORDER_STATUSES.includes(req.body.status)) {
       await updateOrderStatus(doc, req.body.status, req.actor)
-    }
-    if (req.body?.paymentStatus && PAYMENT_STATUSES.includes(req.body.paymentStatus)) {
-      if (!can(req.actor, 'merch.finance') && !can(req.actor, '*')) return res.status(403).json({ error: 'Forbidden' })
-      const previous = doc.paymentStatus
-      doc.paymentStatus = req.body.paymentStatus
-      doc.history.push({ action: 'payment', detail: `${previous} → ${doc.paymentStatus}`, author: req.actor?.name || '' })
-      await doc.save()
     }
     if (typeof req.body?.notes === 'string') {
       doc.notes = text(req.body.notes, 4000)
@@ -536,8 +552,47 @@ merchAdminRouter.patch('/orders/:id', gate('merch.orders'), async (req, res, nex
       await doc.save()
     }
     await recordAudit(req.actor, 'merch.order.update', 'merch', doc._id, doc.reference)
-    res.json({ item: toOrder(doc) })
+    const fresh = await MerchOrder.findById(doc._id).lean()
+    res.json({ item: presentAdminOrder(fresh || doc, req.actor) })
   } catch (error) {
+    next(error)
+  }
+})
+
+const paymentGate = (req, res, next) => (financeVisible(req.actor) ? next() : res.status(403).json({ error: 'Forbidden' }))
+
+merchAdminRouter.post('/orders/:id/payments', gate('merch.orders', 'merch.finance'), paymentGate, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' })
+    const doc = await recordOrderPayment(req.params.id, req.body || {}, req.actor)
+    await recordAudit(req.actor, 'merch.payment.record', 'merch', doc._id, doc.reference)
+    res.status(201).json({ item: presentAdminOrder(doc, req.actor) })
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.expose || error.message, fields: error.fields })
+    next(error)
+  }
+})
+
+merchAdminRouter.post('/orders/:id/payments/:paymentId/reverse', gate('merch.orders', 'merch.finance'), paymentGate, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' })
+    const doc = await reverseOrderPayment(req.params.id, req.params.paymentId, req.body || {}, req.actor)
+    await recordAudit(req.actor, 'merch.payment.reverse', 'merch', doc._id, `${doc.reference} ${req.params.paymentId}`)
+    res.json({ item: presentAdminOrder(doc, req.actor) })
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.expose || error.message, fields: error.fields })
+    next(error)
+  }
+})
+
+merchAdminRouter.post('/orders/:id/payments/:paymentId/correct', gate('merch.orders', 'merch.finance'), paymentGate, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' })
+    const doc = await correctOrderPayment(req.params.id, req.params.paymentId, req.body || {}, req.actor)
+    await recordAudit(req.actor, 'merch.payment.correct', 'merch', doc._id, `${doc.reference} ${req.params.paymentId}`)
+    res.json({ item: presentAdminOrder(doc, req.actor) })
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.expose || error.message, fields: error.fields })
     next(error)
   }
 })
@@ -545,13 +600,18 @@ merchAdminRouter.patch('/orders/:id', gate('merch.orders'), async (req, res, nex
 merchAdminRouter.get('/orders.csv', gate('merch.orders', 'merch.finance'), async (req, res, next) => {
   try {
     const docs = await MerchOrder.find(orderFilterFromQuery(req.query)).sort({ createdAt: -1 }).limit(2000).lean()
-    const header = ['reference', 'status', 'paymentStatus', 'plannedPaymentDate', 'customer', 'phone', 'city', 'products', 'quantity', 'total', 'currency', 'createdAt']
-    const rows = docs.map((doc) =>
-      [
+    const finance = financeVisible(req.actor)
+    const header = finance
+      ? ['reference', 'status', 'paymentStatus', 'plannedPaymentDate', 'paymentOverdue', 'customer', 'phone', 'city', 'products', 'quantity', 'total', 'collected', 'remaining', 'currency', 'createdAt']
+      : ['reference', 'status', 'paymentStatus', 'plannedPaymentDate', 'paymentOverdue', 'customer', 'phone', 'city', 'products', 'quantity', 'createdAt']
+    const rows = docs.map((doc) => {
+      const snap = ledgerSnapshot(doc)
+      const values = [
         doc.reference,
         doc.status,
-        doc.paymentStatus,
+        snap.status,
         doc.plannedPaymentDate || '',
+        snap.overdue ? 'yes' : 'no',
         `${doc.customer.firstName} ${doc.customer.lastName}`,
         doc.customer.phone,
         doc.customer.city || '',
@@ -559,15 +619,13 @@ merchAdminRouter.get('/orders.csv', gate('merch.orders', 'merch.finance'), async
           .map((line) => `${line.title} ×${line.quantity}${line.attributes && Object.keys(line.attributes).length ? ` (${Object.values(line.attributes).join(', ')})` : ''}`)
           .join(' | '),
         (doc.lines || []).reduce((sum, line) => sum + (Number(line.quantity) || 0), 0),
-        doc.total,
-        doc.currency,
-        doc.createdAt?.toISOString?.() || '',
       ]
-        .map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`)
-        .join(','),
-    )
+      if (finance) values.push(snap.total, snap.collected, snap.remaining, doc.currency)
+      values.push(doc.createdAt?.toISOString?.() || '')
+      return values.map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`).join(',')
+    })
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="merch-orders.csv"' })
-    res.send([header.join(','), ...rows].join('\n'))
+    res.send(`\uFEFF${[header.join(','), ...rows].join('\n')}`)
   } catch (error) {
     next(error)
   }

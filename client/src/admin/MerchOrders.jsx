@@ -1,11 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { adminApi } from './api'
-import { AdmDateField, AdmSelect } from './FormControls'
+import { AdmDateField, AdmField, AdmSelect } from './FormControls'
+import { BhNumber } from '../ui/BhControls'
 import { bindOverlay, placeOverlay } from '../site/placeOverlay'
 import { LoadingState } from './parts'
 
-const money = (value, currency = 'MAD') => `${Math.round(Number(value) || 0)} ${currency}`
+const money = (value, currency = 'MAD') => {
+  const amount = Number(value) || 0
+  const text = Number.isInteger(amount) ? String(amount) : amount.toFixed(2)
+  return `${text} ${currency}`
+}
+
+const todayYmd = () => {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+const METHODS = ['cash', 'transfer', 'card', 'cheque', 'cod', 'manual', 'other']
+const emptyPayment = () => ({ amount: '', paidAt: todayYmd(), method: 'cash', reference: '', note: '', reason: '', idempotencyKey: crypto.randomUUID() })
 
 const localeTag = (locale) => (locale === 'ar' ? 'ar-MA' : locale === 'en' ? 'en-GB' : 'fr-FR')
 
@@ -14,6 +26,29 @@ const formatDate = (value, locale, withTime = false) => {
   const date = value instanceof Date || String(value).includes('T') ? new Date(value) : new Date(`${value}T12:00:00`)
   if (Number.isNaN(date.getTime())) return String(value)
   return new Intl.DateTimeFormat(localeTag(locale), withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }).format(date)
+}
+
+const fill = (template, values = {}) => String(template || '').replace(/\{(\w+)\}/g, (_, key) => (values[key] ?? ''))
+
+const paymentError = (error, copy) => {
+  const message = copy.payErrors?.[error?.message] || error?.message
+  return message && message !== error?.message ? Object.assign(new Error(message), error, { message }) : error
+}
+
+const historyDetail = (entry, copy, currency) => {
+  const detail = String(entry?.detail || '')
+  const labels = copy.historyDetails || {}
+  const created = detail.match(/^created\|([^|]*)\|(.+)$/) || detail.match(/^From (.+) · planned (.+)$/)
+  if (entry?.action === 'created' && created) return fill(labels.created, { ip: created[1], date: created[2] })
+  const recorded = detail.match(/^payment\|([^|]+)\|(.+)$/) || detail.match(/^Recorded ([^·]+) · remaining (.+)$/)
+  if (entry?.action === 'payment' && recorded) return fill(labels.payment, { amount: money(recorded[1], currency), remaining: money(recorded[2], currency) })
+  const reversed = detail.match(/^payment-reversal\|([^|]+)\|(.+)$/) || detail.match(/^Reversed ([^·]+) · (.+)$/)
+  if (entry?.action === 'payment-reversal' && reversed) return fill(labels.reversal, { amount: money(reversed[1], currency), reason: reversed[2] })
+  const corrected = detail.match(/^payment-correction\|([^|]+)\|([^|]+)\|(.+)$/) || detail.match(/^Corrected ([^→]+) → ([^·]+) · (.+)$/)
+  if (entry?.action === 'payment-correction' && corrected) {
+    return fill(labels.correction, { from: money(corrected[1], currency), to: money(corrected[2], currency), reason: corrected[3] })
+  }
+  return detail
 }
 
 const SIZE = /^(xxs|xs|s|m|l|xl|xxl|2xl|3xl|4xl|5xl|\d{2,3})$/i
@@ -48,6 +83,11 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
   const [order, setOrder] = useState(null)
   const [notes, setNotes] = useState('')
   const [savingNotes, setSavingNotes] = useState(false)
+  const [payForm, setPayForm] = useState(emptyPayment)
+  const [payBusy, setPayBusy] = useState(false)
+  const [editingPayment, setEditingPayment] = useState(null)
+  const [reversingPayment, setReversingPayment] = useState(null)
+  const [reverseReason, setReverseReason] = useState('')
 
   const params = useMemo(
     () => ({
@@ -79,6 +119,10 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
       .then((data) => {
         setOrder(data.item)
         setNotes(data.item?.notes || '')
+        setPayForm(emptyPayment())
+        setEditingPayment(null)
+        setReversingPayment(null)
+        setReverseReason('')
       })
       .catch(() => {})
   }, [initialOrderId])
@@ -89,6 +133,10 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
       .then((data) => {
         setOrder(data.item)
         setNotes(data.item?.notes || '')
+        setPayForm(emptyPayment())
+        setEditingPayment(null)
+        setReversingPayment(null)
+        setReverseReason('')
       })
       .catch(onError)
   }
@@ -179,12 +227,14 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
                 <th>{copy.products}</th>
                 <th>{copy.sizeColor}</th>
                 <th>{copy.quantity}</th>
-                {finance ? <th>{copy.total}</th> : null}
-                <th>{copy.createdAt}</th>
-                <th>{copy.plannedPayment}</th>
-                <th>{copy.payment}</th>
+                {finance ? <th className="is-money">{copy.total}</th> : null}
+                {finance ? <th className="is-money">{copy.collected}</th> : null}
+                {finance ? <th className="is-money">{copy.remaining}</th> : null}
+                <th className="is-date">{copy.createdAt}</th>
+                <th className="is-date">{copy.plannedPayment}</th>
+                <th className="is-pay">{copy.payment}</th>
                 <th>{copy.status}</th>
-                <th>
+                <th className="is-actions">
                   <span className="sr-only">{copy.actions}</span>
                 </th>
               </tr>
@@ -215,19 +265,30 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
                     <td data-label={copy.sizeColor}>{lines.map((line) => lineVariant(line, copy)).join(' · ') || '—'}</td>
                     <td data-label={copy.quantity}>{qty}</td>
                     {finance ? (
-                      <td className="is-nowrap" data-label={copy.total} dir="ltr">
+                      <td className="is-nowrap is-money" data-label={copy.total} dir="ltr">
                         {money(item.total, item.currency)}
                       </td>
                     ) : null}
-                    <td className="is-nowrap" data-label={copy.createdAt}>{formatDate(item.createdAt, locale)}</td>
-                    <td className="is-nowrap" data-label={copy.plannedPayment}>{formatDate(item.plannedPaymentDate, locale)}</td>
-                    <td data-label={copy.payment}>
+                    {finance ? (
+                      <td className="is-nowrap is-money" data-label={copy.collected} dir="ltr">
+                        {money(item.collected, item.currency)}
+                      </td>
+                    ) : null}
+                    {finance ? (
+                      <td className="is-nowrap is-money" data-label={copy.remaining} dir="ltr">
+                        {money(item.remaining, item.currency)}
+                      </td>
+                    ) : null}
+                    <td className="is-nowrap is-date" data-label={copy.createdAt}>{formatDate(item.createdAt, locale)}</td>
+                    <td className="is-nowrap is-date" data-label={copy.plannedPayment}>{formatDate(item.plannedPaymentDate, locale)}</td>
+                    <td className="is-pay" data-label={copy.payment}>
                       <span className={`mh-status is-${item.paymentStatus}`}>{copy.payments[item.paymentStatus] || item.paymentStatus}</span>
+                      {item.paymentOverdue ? <span className="mh-status is-overdue">{copy.overdueBalance}</span> : null}
                     </td>
                     <td data-label={copy.status}>
                       <span className={`mh-status is-${item.status}`}>{copy.statuses[item.status] || item.status}</span>
                     </td>
-                    <td data-label={copy.actions} onClick={(event) => event.stopPropagation()}>
+                    <td className="is-actions" data-label={copy.actions} onClick={(event) => event.stopPropagation()}>
                       <RowMenu
                         copy={copy}
                         onOpen={() => openOrder(item.id)}
@@ -328,8 +389,16 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
                             <dd dir="ltr">{money(order.subtotal ?? order.total, order.currency)}</dd>
                           </div>
                           <div>
-                            <dt>{copy.total}</dt>
+                            <dt>{copy.orderTotal}</dt>
                             <dd dir="ltr">{money(order.total, order.currency)}</dd>
+                          </div>
+                          <div>
+                            <dt>{copy.collected}</dt>
+                            <dd dir="ltr">{money(order.collected, order.currency)}</dd>
+                          </div>
+                          <div>
+                            <dt>{copy.remaining}</dt>
+                            <dd dir="ltr">{money(order.remaining, order.currency)}</dd>
                           </div>
                         </>
                       ) : null}
@@ -341,6 +410,7 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
                         <dt>{copy.payment}</dt>
                         <dd>
                           <span className={`mh-status is-${order.paymentStatus}`}>{copy.payments[order.paymentStatus] || order.paymentStatus}</span>
+                          {order.paymentOverdue ? <span className="mh-status is-overdue">{copy.overdueBalance}</span> : null}
                         </dd>
                       </div>
                     </dl>
@@ -359,19 +429,169 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
                           onChange={(value) => patchOrder({ status: value }).catch(onError)}
                         />
                       </label>
-                      {finance ? (
-                        <label>
-                          <span>{copy.payment}</span>
-                          <AdmSelect
-                            value={order.paymentStatus}
-                            clearable={false}
-                            options={Object.entries(copy.payments).map(([value, label]) => ({ value, label }))}
-                            onChange={(value) => patchOrder({ paymentStatus: value }).catch(onError)}
-                          />
-                        </label>
-                      ) : null}
                     </div>
                   </section>
+
+                  {finance ? (
+                    <section className="mh-order-block">
+                      <h3>{copy.paymentHistory}</h3>
+                      {(order.payments || []).length ? (
+                        <div className="mh-pay-list">
+                          {(order.payments || []).map((payment) => (
+                            <article key={payment.id} className={`mh-pay-row${payment.status === 'reversed' ? ' is-reversed' : ''}`}>
+                              <strong dir="ltr">{money(payment.amount, order.currency)}</strong>
+                              <span>
+                                {formatDate(payment.paidAt, locale)} · {copy.methods[payment.method] || payment.method}
+                                {payment.reference ? ` · ${payment.reference}` : ''}
+                              </span>
+                              {payment.note ? <span>{payment.note}</span> : null}
+                              <span>
+                                {payment.recordedBy}
+                                {payment.status === 'reversed' ? ` · ${payment.reversalReason}` : ''}
+                              </span>
+                              {payment.status === 'confirmed' ? (
+                                <div className="mh-pay-actions">
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    onClick={() => {
+                                      setEditingPayment(payment.id)
+                                      setReversingPayment(null)
+                                      setPayForm({
+                                        amount: String(payment.amount),
+                                        paidAt: payment.paidAt || todayYmd(),
+                                        method: METHODS.includes(payment.method) ? payment.method : 'other',
+                                        reference: payment.reference || '',
+                                        note: payment.note || '',
+                                        reason: '',
+                                        idempotencyKey: crypto.randomUUID(),
+                                      })
+                                    }}
+                                  >
+                                    {copy.correctPayment}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    onClick={() => {
+                                      setReversingPayment(payment.id)
+                                      setEditingPayment(null)
+                                      setReverseReason('')
+                                    }}
+                                  >
+                                    {copy.reversePayment}
+                                  </button>
+                                </div>
+                              ) : null}
+                              {reversingPayment === payment.id ? (
+                                <form
+                                  className="mh-pay-form"
+                                  onSubmit={async (event) => {
+                                    event.preventDefault()
+                                    if (reverseReason.trim().length < 3) return
+                                    try {
+                                      const { item } = await adminApi.reverseMerchPayment(order.id, payment.id, { reason: reverseReason.trim() })
+                                      setOrder(item)
+                                      setReversingPayment(null)
+                                      setReverseReason('')
+                                      loadOrders()
+                                    } catch (error) {
+                                      onError(paymentError(error, copy))
+                                    }
+                                  }}
+                                >
+                                  <AdmField label={copy.reversalReason}>
+                                    <input value={reverseReason} onChange={(event) => setReverseReason(event.target.value)} required minLength={3} />
+                                  </AdmField>
+                                  <button type="submit" className="btn btn-sm">
+                                    {copy.reversePayment}
+                                  </button>
+                                </form>
+                              ) : null}
+                            </article>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="adm-muted">{copy.noPayments}</p>
+                      )}
+
+                      {order.status !== 'cancelled' && (Number(order.remaining) > 0 || editingPayment) ? (
+                        <form
+                          className="mh-pay-form"
+                          onSubmit={async (event) => {
+                            event.preventDefault()
+                            if (payBusy) return
+                            setPayBusy(true)
+                            try {
+                              const body = {
+                                amount: payForm.amount,
+                                paidAt: payForm.paidAt,
+                                method: payForm.method,
+                                reference: payForm.reference,
+                                note: payForm.note,
+                                idempotencyKey: payForm.idempotencyKey,
+                              }
+                              const { item } = editingPayment
+                                ? await adminApi.correctMerchPayment(order.id, editingPayment, { ...body, reason: payForm.reason })
+                                : await adminApi.recordMerchPayment(order.id, body)
+                              setOrder(item)
+                              setPayForm(emptyPayment())
+                              setEditingPayment(null)
+                              loadOrders()
+                            } catch (error) {
+                              onError(paymentError(error, copy))
+                            } finally {
+                              setPayBusy(false)
+                            }
+                          }}
+                        >
+                          <h3>{editingPayment ? copy.correctPayment : copy.recordPayment}</h3>
+                          <AdmField label={copy.amountReceived}>
+                            <BhNumber value={payForm.amount} onChange={(amount) => setPayForm((prev) => ({ ...prev, amount }))} ariaLabel={copy.amountReceived} />
+                          </AdmField>
+                          <AdmField label={copy.paymentDate}>
+                            <AdmDateField value={payForm.paidAt} locale={locale} label={copy.paymentDate} ariaLabel={copy.paymentDate} onChange={(paidAt) => setPayForm((prev) => ({ ...prev, paidAt }))} />
+                          </AdmField>
+                          <AdmField label={copy.paymentMethod}>
+                            <AdmSelect
+                              value={payForm.method}
+                              clearable={false}
+                              options={METHODS.map((method) => ({ value: method, label: copy.methods[method] }))}
+                              onChange={(method) => setPayForm((prev) => ({ ...prev, method }))}
+                            />
+                          </AdmField>
+                          <AdmField label={copy.paymentRef}>
+                            <input value={payForm.reference} onChange={(event) => setPayForm((prev) => ({ ...prev, reference: event.target.value }))} />
+                          </AdmField>
+                          <AdmField label={copy.paymentNote}>
+                            <textarea rows={2} value={payForm.note} onChange={(event) => setPayForm((prev) => ({ ...prev, note: event.target.value }))} />
+                          </AdmField>
+                          {editingPayment ? (
+                            <AdmField label={copy.reversalReason}>
+                              <input value={payForm.reason} onChange={(event) => setPayForm((prev) => ({ ...prev, reason: event.target.value }))} required minLength={3} />
+                            </AdmField>
+                          ) : null}
+                          <div className="mh-pay-actions">
+                            <button type="submit" className="btn btn-sm" disabled={payBusy}>
+                              {payBusy ? copy.saving : editingPayment ? copy.correctPayment : copy.recordPayment}
+                            </button>
+                            {editingPayment ? (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => {
+                                  setEditingPayment(null)
+                                  setPayForm(emptyPayment())
+                                }}
+                              >
+                                {copy.close}
+                              </button>
+                            ) : null}
+                          </div>
+                        </form>
+                      ) : null}
+                    </section>
+                  ) : null}
 
                   <section className="mh-order-block">
                     <h3>{copy.notes}</h3>
@@ -402,7 +622,7 @@ export const MerchOrders = ({ copy, locale, can, initialOrderId, onError }) => {
                         {[...(order.history || [])].reverse().map((entry, index) => (
                           <li key={`${entry.createdAt}-${index}`}>
                             <strong>{copy.historyActions?.[entry.action] || entry.action}</strong>
-                            <span>{entry.detail}</span>
+                            <span>{historyDetail(entry, copy, order.currency)}</span>
                             <time>{formatDate(entry.createdAt, locale, true)}</time>
                             {entry.author ? <em>{entry.author}</em> : null}
                           </li>

@@ -3,6 +3,7 @@ import { useI18n } from '../i18n/I18nProvider'
 import { adminApi } from './api'
 import { fill } from './contentCopy'
 import { DateField } from './DatePicker'
+import { AdmSelect } from './FormControls'
 import { formatCount, formatDate, formatMoney, parseAmount } from './format'
 import { useScrollHint } from './hooks'
 import { CloseIcon, PlusIcon } from './icons'
@@ -148,24 +149,21 @@ const EntryForm = ({ t, common, missions, initialMission, onSaved, onClose }) =>
             {t.form.mission}
             {form.kind === 'transfer' ? <em> {common.required}</em> : null}
           </span>
-          <select value={form.mission} onChange={set('mission')}>
-            <option value="">{t.form.noMission}</option>
-            {missions.map((mission) => (
-              <option key={mission.id} value={mission.id}>
-                {mission.title}
-              </option>
-            ))}
-          </select>
+          <AdmSelect
+            value={form.mission}
+            placeholder={t.form.noMission}
+            options={missions.map((mission) => ({ value: mission.id, label: mission.title }))}
+            onChange={(mission) => setForm((current) => ({ ...current, mission }))}
+          />
         </label>
         <label className="cmd-field">
           <span>{t.form.method}</span>
-          <select value={form.method} onChange={set('method')}>
-            {METHODS.map((method) => (
-              <option key={method} value={method}>
-                {t.form.methods[method]}
-              </option>
-            ))}
-          </select>
+          <AdmSelect
+            value={form.method}
+            clearable={false}
+            options={METHODS.map((method) => ({ value: method, label: t.form.methods[method] }))}
+            onChange={(method) => setForm((current) => ({ ...current, method }))}
+          />
         </label>
         <label className="cmd-field">
           <span>{t.form.receipt}</span>
@@ -362,14 +360,12 @@ export const CaisseDesk = ({ intent = null }) => {
         <div className="ops-filters">
           <label className="cmd-field">
             <span>{t.filters.mission}</span>
-            <select value={mission} onChange={(event) => setMission(event.target.value)}>
-              <option value="">{t.filters.allMissions}</option>
-              {missions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </select>
+            <AdmSelect
+              value={mission}
+              placeholder={t.filters.allMissions}
+              options={missions.map((item) => ({ value: item.id, label: item.title }))}
+              onChange={setMission}
+            />
           </label>
           <div className="cmd-field">
             <span id="ledger-from-label">{common.from}</span>

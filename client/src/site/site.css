@@ -433,6 +433,15 @@ a.film-frame {
   margin-top: 28px;
 }
 
+.filters .bh-select {
+  min-width: 10.5rem;
+}
+
+.filters .bh-select-trigger {
+  min-height: 48px;
+  border-radius: 12px;
+}
+
 .filters input,
 .filters select,
 .bh-field input,
