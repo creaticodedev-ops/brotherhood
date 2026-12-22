@@ -4,6 +4,7 @@ import { adminApi } from './api'
 import { AdmSelect, AdmUpload, CmsSwitch, CmdField, DeskShell } from './FormControls'
 import { ChevronIcon } from './icons'
 import { MERCH_COPY } from './merchCopy'
+import { MerchOrders } from './MerchOrders'
 import { MerchVariantEditor } from './MerchVariantEditor'
 import { slugify } from './merchVariants'
 import { ErrorState, LoadingState } from './parts'
@@ -60,13 +61,11 @@ export const MerchDesk = ({ intent, can }) => {
   const [products, setProducts] = useState(null)
   const [collections, setCollections] = useState(null)
   const [inventory, setInventory] = useState(null)
-  const [orders, setOrders] = useState(null)
   const [settings, setSettings] = useState(null)
   const [editing, setEditing] = useState(null)
-  const [order, setOrder] = useState(null)
-  const [orderQuery, setOrderQuery] = useState('')
-  const [orderWindow, setOrderWindow] = useState('')
   const [productQuery, setProductQuery] = useState('')
+  const [productFilter, setProductFilter] = useState('')
+  const [inventoryQuery, setInventoryQuery] = useState('')
   const [progress, setProgress] = useState(null)
   const [slugOpen, setSlugOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -76,10 +75,19 @@ export const MerchDesk = ({ intent, can }) => {
   const filteredProducts = useMemo(() => {
     const needle = productQuery.trim().toLowerCase()
     if (!needle) return products || []
-    return (products || []).filter((item) =>
-      [item.title, item.slug, item.category, item.collectionTitle].some((value) => String(value || '').toLowerCase().includes(needle)),
-    )
-  }, [products, productQuery])
+    return (products || []).filter((item) => {
+      if (productFilter === 'published' && !item.published) return false
+      if (productFilter === 'draft' && item.published) return false
+      if (productFilter === 'featured' && !item.featured) return false
+      if (!needle) return true
+      return [item.title, item.slug, item.category, item.collectionTitle].some((value) => String(value || '').toLowerCase().includes(needle))
+    })
+  }, [products, productQuery, productFilter])
+  const filteredInventory = useMemo(() => {
+    const needle = inventoryQuery.trim().toLowerCase()
+    if (!needle) return inventory || []
+    return (inventory || []).filter((row) => [row.productTitle, row.sku].some((value) => String(value || '').toLowerCase().includes(needle)))
+  }, [inventory, inventoryQuery])
 
   const flash = (message) => {
     setNotice(message)
@@ -90,15 +98,11 @@ export const MerchDesk = ({ intent, can }) => {
   const loadProducts = () => adminApi.merchProducts().then((data) => setProducts(data.items || [])).catch(setError)
   const loadCollections = () => adminApi.merchCollections().then((data) => setCollections(data.items || [])).catch(setError)
   const loadInventory = () => adminApi.merchInventory().then((data) => setInventory(data.items || [])).catch(setError)
-  const loadOrders = () => adminApi.merchOrders({ q: orderQuery, paymentWindow: orderWindow }).then((data) => setOrders(data.items || [])).catch(setError)
   const loadSettings = () => adminApi.merchSettings().then((data) => setSettings(data.settings)).catch(setError)
 
   useEffect(() => {
     if (intent?.tab && tabs.includes(intent.tab)) setTab(intent.tab)
-    if (intent?.orderId) {
-      setTab('orders')
-      adminApi.merchOrder(intent.orderId).then((data) => setOrder(data.item)).catch(() => {})
-    }
+    if (intent?.orderId) setTab('orders')
   }, [intent, tabs])
 
   useEffect(() => {
@@ -110,11 +114,9 @@ export const MerchDesk = ({ intent, can }) => {
     }
     if (tab === 'collections') loadCollections()
     if (tab === 'inventory') loadInventory()
-    if (tab === 'orders') loadOrders()
     if (tab === 'settings') loadSettings()
-    // loadOrders closes over the latest query and payment window
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, orderWindow, orderQuery])
+  }, [tab])
 
   if (!tabs.length) return <DeskShell title={copy.title} lead={copy.noAccess} />
 
@@ -153,15 +155,6 @@ export const MerchDesk = ({ intent, can }) => {
     } finally {
       setBusy(false)
     }
-  }
-
-  const openWhatsApp = (item) => {
-    const phone = String(item.customer?.phone || '').replace(/\D/g, '')
-    const lines = (item.lines || []).map((line) => `• ${line.title} ×${line.quantity}`).join('\n')
-    const message = encodeURIComponent(
-      `Brotherhood — ${item.reference}\n${item.customer?.firstName || ''} ${item.customer?.lastName || ''}\n${item.customer?.phone || ''}\n${copy.statuses[item.status] || item.status}\n${item.plannedPaymentDate ? `${copy.plannedPayment}: ${item.plannedPaymentDate}\n` : ''}${lines}\nTotal: ${money(item.total, item.currency)}`,
-    )
-    window.open(`https://wa.me/${phone}?text=${message}`, '_blank', 'noopener,noreferrer')
   }
 
   const kindOptions = Object.entries(copy.kinds).map(([value, label]) => ({ value, label }))
@@ -500,7 +493,7 @@ export const MerchDesk = ({ intent, can }) => {
         ) : null
       }
     >
-      <div className="adm-tabs" role="tablist">
+      <div className="adm-tabs mh-tabs" role="tablist">
         {tabs.map((key) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} aria-pressed={tab === key} onClick={() => setTab(key)}>
             {copy.tabs[key]}
@@ -512,33 +505,81 @@ export const MerchDesk = ({ intent, can }) => {
         !summary ? (
           <LoadingState label={copy.loading} rows={4} />
         ) : (
-          <div className="desk-kpi">
-            <article>
-              <p className="kicker">{copy.orders}</p>
-              <strong>{summary.counts?.orders || 0}</strong>
-              <span>
-                {copy.newOrders}: {summary.counts?.newOrders || 0}
-              </span>
-            </article>
-            <article>
-              <p className="kicker">{copy.products}</p>
-              <strong>{summary.counts?.products || 0}</strong>
-              <span>
-                {copy.published}: {summary.counts?.published || 0}
-              </span>
-            </article>
-            {can('merch.finance') || can('merch.analytics') ? (
-              <>
-                <article>
-                  <p className="kicker">{copy.moneyConfirmed}</p>
-                  <strong>{money(summary.money?.confirmedPayment, summary.money?.currency)}</strong>
-                </article>
-                <article>
-                  <p className="kicker">{copy.moneyPending}</p>
-                  <strong>{money(summary.money?.pendingPayment, summary.money?.currency)}</strong>
-                </article>
-              </>
-            ) : null}
+          <div className="mh-overview">
+            <div className="desk-kpi">
+              <article>
+                <p className="kicker">{copy.orders}</p>
+                <strong>{summary.counts?.orders || 0}</strong>
+                <span>
+                  {copy.newOrders}: {summary.counts?.newOrders || 0}
+                </span>
+              </article>
+              <article>
+                <p className="kicker">{copy.products}</p>
+                <strong>{summary.counts?.products || 0}</strong>
+                <span>
+                  {copy.published}: {summary.counts?.published || 0}
+                </span>
+              </article>
+              {can('merch.finance') || can('merch.analytics') ? (
+                <>
+                  <article>
+                    <p className="kicker">{copy.moneyConfirmed}</p>
+                    <strong>{money(summary.money?.confirmedPayment, summary.money?.currency)}</strong>
+                  </article>
+                  <article>
+                    <p className="kicker">{copy.moneyPending}</p>
+                    <strong>{money(summary.money?.pendingPayment, summary.money?.currency)}</strong>
+                  </article>
+                </>
+              ) : null}
+              <article>
+                <p className="kicker">{copy.lowStock}</p>
+                <strong>{summary.lowStock?.length || 0}</strong>
+              </article>
+              <article>
+                <p className="kicker">{copy.outOfStock}</p>
+                <strong>{summary.outOfStock?.length || 0}</strong>
+              </article>
+            </div>
+            <div className="mh-overview-grid">
+              <section className="adm-panel cms-section">
+                <h2>{copy.byStatus}</h2>
+                <ul className="mh-status-list">
+                  {Object.entries(copy.statuses).map(([value, label]) => (
+                    <li key={value}>
+                      <span className={`mh-status is-${value}`}>{label}</span>
+                      <strong>{summary.byStatus?.[value] || 0}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              <section className="adm-panel cms-section">
+                <h2>{copy.stockWatch}</h2>
+                {(summary.lowStock || []).length || (summary.outOfStock || []).length ? (
+                  <ul className="mh-watch-list">
+                    {(summary.outOfStock || []).slice(0, 6).map((row) => (
+                      <li key={`out-${row.variantId}-${row.sku}`}>
+                        <span>{row.product}</span>
+                        <em dir="ltr">{row.sku}</em>
+                        <strong>{copy.outOfStock}</strong>
+                      </li>
+                    ))}
+                    {(summary.lowStock || []).slice(0, 6).map((row) => (
+                      <li key={`low-${row.variantId}-${row.sku}`}>
+                        <span>{row.product}</span>
+                        <em dir="ltr">{row.sku}</em>
+                        <strong>
+                          {copy.lowStock} · {row.stock}
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="adm-muted">{copy.stockHealthy}</p>
+                )}
+              </section>
+            </div>
           </div>
         )
       ) : null}
@@ -552,6 +593,17 @@ export const MerchDesk = ({ intent, can }) => {
               onChange={(event) => setProductQuery(event.target.value)}
               placeholder={copy.searchProducts}
               aria-label={copy.searchProducts}
+            />
+            <AdmSelect
+              value={productFilter}
+              placeholder={copy.allProducts}
+              ariaLabel={copy.products}
+              options={[
+                { value: 'published', label: copy.publish },
+                { value: 'draft', label: copy.draft },
+                { value: 'featured', label: copy.featured },
+              ]}
+              onChange={setProductFilter}
             />
           </div>
           {!products ? (
@@ -567,7 +619,12 @@ export const MerchDesk = ({ intent, can }) => {
                     <div className="mh-product-meta">
                       <strong dir="auto">{item.title}</strong>
                       <span>
-                        {item.published ? copy.publish : copy.draft} · {money(item.basePrice, item.currency)}
+                        {item.collectionTitle || copy.kinds[item.kind] || item.category || copy.tabs.products}
+                      </span>
+                      <span className="mh-product-foot">
+                        <em className={`mh-status ${item.published ? 'is-confirmed' : 'is-pending'}`}>{item.published ? copy.publish : copy.draft}</em>
+                        {item.featured ? <em className="mh-status is-ready">{copy.featured}</em> : null}
+                        <b dir="ltr">{money(item.basePrice, item.currency)}</b>
                       </span>
                     </div>
                   </button>
@@ -620,6 +677,18 @@ export const MerchDesk = ({ intent, can }) => {
                 }
               }}
             >
+              <div className="mh-collection-cover">
+                {collectionForm.coverSrc ? <img src={collectionForm.coverSrc} alt="" /> : <span>{copy.noImages}</span>}
+                <AdmUpload
+                  label={copy.cover}
+                  accept="image/jpeg,image/png,image/webp"
+                  progress={progress}
+                  onFiles={async (files) => {
+                    const src = await uploadImage(files[0])
+                    if (src) setCollectionForm((prev) => ({ ...prev, coverSrc: src }))
+                  }}
+                />
+              </div>
               <div className="cms-fields">
                 <CmdField label={copy.productTitle} wide>
                   <input
@@ -692,16 +761,24 @@ export const MerchDesk = ({ intent, can }) => {
                         setCollectionEditing(true)
                       }}
                     >
-                      <div className="mh-product-meta" style={{ padding: '1rem' }}>
+                      <div className="mh-product-thumb">
+                        {item.coverSrc ? <img src={item.coverSrc} alt="" /> : <span />}
+                      </div>
+                      <div className="mh-product-meta">
                         <strong>{item.title}</strong>
-                        <span>{item.published ? copy.publish : copy.draft}</span>
+                        <span>{item.description || copy.tabs.collections}</span>
+                        <span className="mh-product-foot">
+                          <em className={`mh-status ${item.published ? 'is-confirmed' : 'is-pending'}`}>{item.published ? copy.publish : copy.draft}</em>
+                        </span>
                       </div>
                     </button>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="desk-empty">{copy.empty}</p>
+              <div className="desk-empty mh-empty-cta">
+                <p>{copy.emptyCollections}</p>
+              </div>
             )}
           </div>
         )
@@ -713,8 +790,17 @@ export const MerchDesk = ({ intent, can }) => {
             <LoadingState label={copy.loading} rows={5} />
           ) : (
             <>
+              <div className="mh-browse-toolbar">
+                <input
+                  className="desk-search"
+                  value={inventoryQuery}
+                  onChange={(event) => setInventoryQuery(event.target.value)}
+                  placeholder={copy.searchInventory}
+                  aria-label={copy.searchInventory}
+                />
+              </div>
               <div className="mh-matrix-wrap">
-                <table className="mh-matrix">
+                <table className="mh-matrix mh-table">
                   <thead>
                     <tr>
                       <th>{copy.productTitle}</th>
@@ -725,13 +811,15 @@ export const MerchDesk = ({ intent, can }) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {inventory.map((row) => (
-                      <tr key={`${row.productId}-${row.variantId}`}>
+                    {filteredInventory.map((row) => (
+                      <tr key={`${row.productId}-${row.variantId}`} className={row.available <= 0 ? 'is-out' : undefined}>
                         <td>{row.productTitle}</td>
                         <td dir="ltr">{row.sku}</td>
                         <td>{row.stock}</td>
                         <td>{row.reserved}</td>
-                        <td>{row.available}</td>
+                        <td>
+                          <span className={`mh-status ${row.available <= 0 ? 'is-failed' : 'is-confirmed'}`}>{row.available}</span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -785,149 +873,7 @@ export const MerchDesk = ({ intent, can }) => {
         </div>
       ) : null}
 
-      {tab === 'orders' ? (
-        <div className={`desk-workspace${order ? ' is-split' : ''}`}>
-          <aside className="desk-list-panel">
-            <div className="desk-panel-toolbar">
-              <input
-                className="desk-search"
-                value={orderQuery}
-                onChange={(event) => setOrderQuery(event.target.value)}
-                placeholder={copy.searchOrders}
-                onKeyDown={(event) => event.key === 'Enter' && loadOrders()}
-                aria-label={copy.searchOrders}
-              />
-              <button type="button" className="btn btn-ghost btn-sm" onClick={loadOrders}>
-                {copy.searchOrders}
-              </button>
-            </div>
-            <div className="desk-panel-toolbar" role="group" aria-label={copy.unpaidOnly}>
-              {[
-                ['', copy.paymentAll],
-                ['today', copy.paymentToday],
-                ['upcoming', copy.paymentUpcoming],
-                ['overdue', copy.paymentOverdue],
-              ].map(([value, label]) => (
-                <button
-                  key={value || 'all'}
-                  type="button"
-                  className={`btn btn-sm ${orderWindow === value ? 'btn-primary' : 'btn-ghost'}`}
-                  onClick={() => setOrderWindow(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {!orders ? (
-              <LoadingState label={copy.loading} rows={5} />
-            ) : orders.length ? (
-              <ul className="adm-list desk-list">
-                {orders.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className={`adm-list-btn${order?.id === item.id ? ' is-on' : ''}`}
-                      onClick={() => adminApi.merchOrder(item.id).then((data) => setOrder(data.item))}
-                    >
-                      <strong dir="ltr">{item.reference}</strong>
-                      <span>
-                        {item.customer?.firstName} {item.customer?.lastName} · {item.customer?.phone}
-                        {item.total != null ? ` · ${money(item.total, item.currency)}` : ''}
-                      </span>
-                      <span>
-                        {copy.statuses[item.status] || item.status} · {copy.payments[item.paymentStatus] || item.paymentStatus}
-                        {item.plannedPaymentDate ? ` · ${item.plannedPaymentDate}` : ''}
-                        {item.createdAt ? ` · ${new Date(item.createdAt).toLocaleDateString(locale === 'ar' ? 'ar-MA' : locale === 'en' ? 'en-GB' : 'fr-FR')}` : ''}
-                      </span>
-                      {(item.lines || []).length ? (
-                        <span>
-                          {item.lines.map((line) => `${line.title} ×${line.quantity}${line.attributes && Object.keys(line.attributes).length ? ` · ${Object.values(line.attributes).map((value) => String(value).toUpperCase()).join(' · ')}` : ''}`).join(' · ')}
-                        </span>
-                      ) : null}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="desk-empty">{copy.empty}</p>
-            )}
-          </aside>
-
-          {order ? (
-            <div className="desk-editor-panel">
-              <div className="desk-editor-scroll">
-                <div className="desk-panel-toolbar is-flush">
-                  <h2 dir="ltr">{order.reference}</h2>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => openWhatsApp(order)}>
-                    {copy.whatsapp}
-                  </button>
-                </div>
-                <p>
-                  {order.customer?.firstName} {order.customer?.lastName} · {order.customer?.phone}
-                  {order.customer?.city ? ` · ${order.customer.city}` : ''}
-                </p>
-                <p>
-                  {copy.createdAt}: {order.createdAt ? new Date(order.createdAt).toLocaleString(locale === 'ar' ? 'ar-MA' : locale === 'en' ? 'en-GB' : 'fr-FR') : '—'}
-                  {order.plannedPaymentDate ? ` · ${copy.plannedPayment}: ${order.plannedPaymentDate}` : ''}
-                </p>
-                <p>
-                  {copy.status}: {copy.statuses[order.status] || order.status} · {copy.payment}: {copy.payments[order.paymentStatus] || order.paymentStatus}
-                  {order.total != null ? ` · ${money(order.total, order.currency)}` : ''}
-                </p>
-                <ul className="adm-plain-list">
-                  {(order.lines || []).map((line) => (
-                    <li key={`${line.variantId}-${line.sku}`}>
-                      {line.title} ×{line.quantity}
-                      {line.attributes && Object.keys(line.attributes).length ? ` · ${Object.values(line.attributes).map((value) => String(value).toUpperCase()).join(' · ')}` : ''}
-                      {' · '}
-                      {money(line.lineTotal, order.currency)}
-                    </li>
-                  ))}
-                </ul>
-                <div className="cms-fields">
-                  <CmdField label={copy.status}>
-                    <AdmSelect
-                      value={order.status}
-                      options={Object.entries(copy.statuses).map(([value, label]) => ({ value, label }))}
-                      clearable={false}
-                      onChange={async (value) => {
-                        const { item } = await adminApi.updateMerchOrder(order.id, { status: value })
-                        setOrder(item)
-                        loadOrders()
-                      }}
-                    />
-                  </CmdField>
-                  {can('merch.finance') ? (
-                    <CmdField label={copy.payment}>
-                      <AdmSelect
-                        value={order.paymentStatus}
-                        options={Object.entries(copy.payments).map(([value, label]) => ({ value, label }))}
-                        clearable={false}
-                        onChange={async (value) => {
-                          const { item } = await adminApi.updateMerchOrder(order.id, { paymentStatus: value })
-                          setOrder(item)
-                          loadOrders()
-                        }}
-                      />
-                    </CmdField>
-                  ) : null}
-                  <CmdField label={copy.notes} wide>
-                    <textarea
-                      rows={3}
-                      value={order.notes || ''}
-                      onChange={(event) => setOrder((prev) => ({ ...prev, notes: event.target.value }))}
-                      onBlur={async () => {
-                        const { item } = await adminApi.updateMerchOrder(order.id, { notes: order.notes || '' })
-                        setOrder(item)
-                      }}
-                    />
-                  </CmdField>
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {tab === 'orders' ? <MerchOrders copy={copy} locale={locale} can={can} initialOrderId={intent?.orderId} onError={setError} /> : null}
 
       {tab === 'settings' && settings ? (
         <form
@@ -952,52 +898,63 @@ export const MerchDesk = ({ intent, can }) => {
             }
           }}
         >
-          <CmsSwitch
-            checked={settings.storeEnabled !== false}
-            onChange={(value) => setSettings((prev) => ({ ...prev, storeEnabled: value }))}
-            title={copy.storeEnabled}
-          />
-          <CmsSwitch
-            checked={settings.orderingEnabled !== false}
-            onChange={(value) => setSettings((prev) => ({ ...prev, orderingEnabled: value }))}
-            title={copy.orderingEnabled}
-          />
-          <div className="cms-fields">
-            <CmdField label={copy.currency}>
-              <input value={settings.currency || 'MAD'} onChange={(event) => setSettings((prev) => ({ ...prev, currency: event.target.value }))} />
-            </CmdField>
-            <CmdField label={copy.threshold}>
-              <input
-                type="number"
-                min="0"
-                value={settings.lowStockThreshold ?? 5}
-                onChange={(event) => setSettings((prev) => ({ ...prev, lowStockThreshold: Number(event.target.value) }))}
-              />
-            </CmdField>
-            <CmdField label={copy.contactPhone}>
-              <input value={settings.contactPhone || ''} onChange={(event) => setSettings((prev) => ({ ...prev, contactPhone: event.target.value }))} />
-            </CmdField>
-            <CmdField label={copy.contactWhatsApp}>
-              <input value={settings.contactWhatsApp || ''} onChange={(event) => setSettings((prev) => ({ ...prev, contactWhatsApp: event.target.value }))} />
-            </CmdField>
-            <CmdField label={copy.checkoutNote} wide>
-              <textarea rows={3} value={settings.checkoutNote || ''} onChange={(event) => setSettings((prev) => ({ ...prev, checkoutNote: event.target.value }))} />
-            </CmdField>
-            <CmdField label={copy.confirmationMessage} wide>
-              <textarea
-                rows={3}
-                value={settings.confirmationMessage || ''}
-                onChange={(event) => setSettings((prev) => ({ ...prev, confirmationMessage: event.target.value }))}
-              />
-            </CmdField>
-            <CmdField label={copy.pickupLocations} wide>
-              <textarea
-                rows={4}
-                value={settings.pickupLocationsText ?? (settings.pickupLocations || []).join('\n')}
-                onChange={(event) => setSettings((prev) => ({ ...prev, pickupLocationsText: event.target.value }))}
-              />
-            </CmdField>
-          </div>
+          <section className="mh-settings-block">
+            <h2>{copy.settingsVisibility}</h2>
+            <CmsSwitch
+              checked={settings.storeEnabled !== false}
+              onChange={(value) => setSettings((prev) => ({ ...prev, storeEnabled: value }))}
+              title={copy.storeEnabled}
+            />
+            <CmsSwitch
+              checked={settings.orderingEnabled !== false}
+              onChange={(value) => setSettings((prev) => ({ ...prev, orderingEnabled: value }))}
+              title={copy.orderingEnabled}
+            />
+          </section>
+          <section className="mh-settings-block">
+            <h2>{copy.settingsCommerce}</h2>
+            <div className="cms-fields">
+              <CmdField label={copy.currency}>
+                <input value={settings.currency || 'MAD'} onChange={(event) => setSettings((prev) => ({ ...prev, currency: event.target.value }))} />
+              </CmdField>
+              <CmdField label={copy.threshold}>
+                <input
+                  type="number"
+                  min="0"
+                  value={settings.lowStockThreshold ?? 5}
+                  onChange={(event) => setSettings((prev) => ({ ...prev, lowStockThreshold: Number(event.target.value) }))}
+                />
+              </CmdField>
+              <CmdField label={copy.contactPhone}>
+                <input value={settings.contactPhone || ''} onChange={(event) => setSettings((prev) => ({ ...prev, contactPhone: event.target.value }))} />
+              </CmdField>
+              <CmdField label={copy.contactWhatsApp}>
+                <input value={settings.contactWhatsApp || ''} onChange={(event) => setSettings((prev) => ({ ...prev, contactWhatsApp: event.target.value }))} />
+              </CmdField>
+            </div>
+          </section>
+          <section className="mh-settings-block">
+            <h2>{copy.settingsMessages}</h2>
+            <div className="cms-fields">
+              <CmdField label={copy.checkoutNote} wide>
+                <textarea rows={3} value={settings.checkoutNote || ''} onChange={(event) => setSettings((prev) => ({ ...prev, checkoutNote: event.target.value }))} />
+              </CmdField>
+              <CmdField label={copy.confirmationMessage} wide>
+                <textarea
+                  rows={3}
+                  value={settings.confirmationMessage || ''}
+                  onChange={(event) => setSettings((prev) => ({ ...prev, confirmationMessage: event.target.value }))}
+                />
+              </CmdField>
+              <CmdField label={copy.pickupLocations} wide>
+                <textarea
+                  rows={4}
+                  value={settings.pickupLocationsText ?? (settings.pickupLocations || []).join('\n')}
+                  onChange={(event) => setSettings((prev) => ({ ...prev, pickupLocationsText: event.target.value }))}
+                />
+              </CmdField>
+            </div>
+          </section>
           <div className="cms-publish-actions">
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? copy.saving : copy.save}

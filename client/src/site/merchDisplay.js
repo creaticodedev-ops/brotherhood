@@ -95,6 +95,38 @@ export const isPlannedDate = (value, { maxDays = 180 } = {}) => {
   return value >= today && value <= addDaysYmd(today, maxDays)
 }
 
+const CATEGORY_LABELS = {
+  fr: {
+    'Sweatshirts & Hoodies': 'Sweats et hoodies',
+    'Sweatshirts and Hoodies': 'Sweats et hoodies',
+    Hoodies: 'Hoodies',
+    'T-shirts': 'T-shirts',
+    Tshirts: 'T-shirts',
+    Accessories: 'Accessoires',
+    Accessoires: 'Accessoires',
+  },
+  en: {
+    'Sweats et hoodies': 'Sweatshirts & hoodies',
+    'Sweatshirts & Hoodies': 'Sweatshirts & hoodies',
+    'T-shirts': 'T-shirts',
+    Accessoires: 'Accessories',
+    Accessories: 'Accessories',
+  },
+  ar: {
+    'Sweatshirts & Hoodies': 'سويت شيرت وهوديز',
+    'Sweats et hoodies': 'سويت شيرت وهوديز',
+    'T-shirts': 'تيشيرتات',
+    Accessoires: 'إكسسوارات',
+    Accessories: 'إكسسوارات',
+  },
+}
+
+export const categoryLabel = (value, locale = 'fr') => {
+  const raw = String(value || '').trim()
+  if (!raw) return ''
+  return CATEGORY_LABELS[locale]?.[raw] || CATEGORY_LABELS.fr[raw] || raw
+}
+
 export const presentProduct = (product, copy = {}) => {
   if (!product) return product
   const sections = product.sections || {}

@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { loadMerchCatalog } from './merchApi'
 import { cartCount, useMerchCart } from './merchCart'
-import { displayTitle, formatShopPrice } from './merchDisplay'
+import { categoryLabel, displayTitle, formatShopPrice } from './merchDisplay'
 import { MerchCartDrawer } from './MerchCartDrawer'
+import { MerchSelect } from './MerchSelect'
 import { ProductPage } from './ProductPage'
 import { A, useCopy, usePageMeta } from './ui'
 import './merchandising.css'
 
-const Catalog = ({ onOpenCart, onSettings }) => {
+const emptyFilters = { q: '', category: '', collection: '', availability: '', kind: '' }
+
+const Catalog = ({ onSettings }) => {
   const { pack, locale } = useCopy()
   const copy = pack.merch
-  const [filters, setFilters] = useState({ q: '', category: '', collection: '', availability: '', kind: '' })
+  const [filters, setFilters] = useState(emptyFilters)
   const [state, setState] = useState({ loading: true, error: null, data: null })
 
   usePageMeta(copy.metaTitle, copy.metaDescription, '/merchandising')
@@ -43,12 +46,16 @@ const Catalog = ({ onOpenCart, onSettings }) => {
   const collections = state.data?.collections || []
   const categories = state.data?.categories || []
   const kinds = state.data?.kinds || []
-
+  const filtered = Boolean(filters.q || filters.category || filters.collection || filters.kind || filters.availability)
+  const featuredIds = useMemo(() => new Set(featured.map((item) => item.id)), [featured])
+  const showFeatured = !filtered && featured.length > 0
+  const catalogue = showFeatured ? items.filter((item) => !featuredIds.has(item.id)) : items
   const kindLabel = (kind) => copy.kinds?.[kind] || kind
+  const filterKey = `${filters.q}|${filters.category}|${filters.collection}|${filters.kind}|${filters.availability}|${catalogue.map((item) => item.id).join(',')}`
 
   if (state.error?.closed) {
     return (
-      <div className="container bh-merch-top bh-merch-empty">
+      <div className="container bh-merch-top bh-merch-empty-state">
         <h1>{copy.closedTitle}</h1>
         <p>{copy.closedBody}</p>
       </div>
@@ -63,97 +70,189 @@ const Catalog = ({ onOpenCart, onSettings }) => {
         <p>{copy.lead}</p>
       </header>
 
-      <div className="bh-merch-filters">
-        <input
-          type="search"
-          value={filters.q}
-          onChange={(event) => setFilters((prev) => ({ ...prev, q: event.target.value }))}
-          placeholder={copy.search}
-          aria-label={copy.search}
+      <div className="bh-merch-toolbar" role="search">
+        <label className="bh-merch-search">
+          <input
+            type="search"
+            value={filters.q}
+            onChange={(event) => setFilters((prev) => ({ ...prev, q: event.target.value }))}
+            placeholder={copy.search}
+            aria-label={copy.search}
+          />
+        </label>
+        <MerchSelect
+          value={filters.category}
+          ariaLabel={copy.category}
+          placeholder={copy.allCategories}
+          options={categories.map((item) => ({ value: item, label: categoryLabel(item, locale) }))}
+          onChange={(category) => setFilters((prev) => ({ ...prev, category }))}
         />
-        <select value={filters.category} onChange={(event) => setFilters((prev) => ({ ...prev, category: event.target.value }))} aria-label={copy.category}>
-          <option value="">{copy.allCategories}</option>
-          {categories.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </select>
-        <select value={filters.collection} onChange={(event) => setFilters((prev) => ({ ...prev, collection: event.target.value }))} aria-label={copy.collection}>
-          <option value="">{copy.allCollections}</option>
-          {collections.map((item) => (
-            <option key={item.slug} value={item.slug}>
-              {item.title}
-            </option>
-          ))}
-        </select>
-        <select value={filters.kind} onChange={(event) => setFilters((prev) => ({ ...prev, kind: event.target.value }))} aria-label={copy.kind}>
-          <option value="">{copy.allKinds}</option>
-          {kinds.map((item) => (
-            <option key={item} value={item}>
-              {kindLabel(item)}
-            </option>
-          ))}
-        </select>
-        <select value={filters.availability} onChange={(event) => setFilters((prev) => ({ ...prev, availability: event.target.value }))} aria-label={copy.availability}>
-          <option value="">{copy.anyAvailability}</option>
-          <option value="in_stock">{copy.inStockOnly}</option>
-          <option value="out">{copy.outOnly}</option>
-        </select>
+        {collections.length ? (
+          <MerchSelect
+            value={filters.collection}
+            ariaLabel={copy.collection}
+            placeholder={copy.allCollections}
+            options={collections.map((item) => ({ value: item.slug, label: item.title }))}
+            onChange={(collection) => setFilters((prev) => ({ ...prev, collection }))}
+          />
+        ) : null}
+        {kinds.length > 1 ? (
+          <MerchSelect
+            value={filters.kind}
+            ariaLabel={copy.kind}
+            placeholder={copy.allKinds}
+            options={kinds.map((item) => ({ value: item, label: kindLabel(item) }))}
+            onChange={(kind) => setFilters((prev) => ({ ...prev, kind }))}
+          />
+        ) : null}
+        <MerchSelect
+          value={filters.availability}
+          ariaLabel={copy.availability}
+          placeholder={copy.anyAvailability}
+          options={[
+            { value: 'in_stock', label: copy.inStockOnly },
+            { value: 'out', label: copy.outOnly },
+          ]}
+          onChange={(availability) => setFilters((prev) => ({ ...prev, availability }))}
+        />
+        {filtered ? (
+          <button type="button" className="bh-merch-reset" onClick={() => setFilters(emptyFilters)}>
+            {copy.resetFilters}
+          </button>
+        ) : null}
       </div>
 
-      {state.loading && !state.data ? (
-        <div className="bh-merch-skel" aria-busy="true">
-          <i />
-          <i />
-          <i />
+      {state.loading && !state.data ? <CatalogSkeleton /> : null}
+
+      {state.data ? (
+        <div className={`bh-merch-results${state.loading ? ' is-pending' : ''}`} key={state.loading ? 'pending' : filterKey}>
+          {!items.length ? (
+            <div className="bh-merch-empty-state">
+              <p className="bh-merch-collection">{copy.catalogue}</p>
+              <h2>{filtered ? copy.emptyFiltered : copy.empty}</h2>
+              <p>{filtered ? copy.emptyFilteredBody : copy.emptyBody}</p>
+              {filtered ? (
+                <button type="button" className="bh-merch-order" onClick={() => setFilters(emptyFilters)}>
+                  {copy.resetFilters}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {showFeatured ? (
+            <section className="bh-merch-featured" aria-labelledby="bh-merch-featured-title">
+              <div className="bh-merch-section-head">
+                <h2 id="bh-merch-featured-title">{copy.featured}</h2>
+                <p>{copy.featuredLead}</p>
+              </div>
+              {featured.length === 1 ? (
+                <FeaturedSpotlight item={featured[0]} locale={locale} copy={copy} />
+              ) : (
+                <div className={`bh-merch-feature-grid${featured.length === 2 ? ' is-duo' : ''}`}>
+                  {featured.map((item, index) => (
+                    <ProductCard key={`f-${item.id}`} item={item} locale={locale} copy={copy} featured index={index} />
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {catalogue.length ? (
+            <section className="bh-merch-catalogue" aria-labelledby="bh-merch-all-title">
+              <div className="bh-merch-section-head">
+                <h2 id="bh-merch-all-title">{filtered ? copy.results : copy.catalogue}</h2>
+                <p>
+                  {catalogue.length} {catalogue.length > 1 ? copy.pieces : copy.piece}
+                </p>
+              </div>
+              <div className="bh-merch-grid" data-count={Math.min(catalogue.length, 3)}>
+                {catalogue.map((item, index) => (
+                  <ProductCard key={item.id} item={item} locale={locale} copy={copy} index={index} />
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
       ) : null}
-
-      {!state.loading && !items.length ? <p className="bh-merch-empty">{copy.empty}</p> : null}
-
-      {featured.length && !filters.q && !filters.category && !filters.collection && !filters.kind && !filters.availability ? (
-        <section className="bh-merch-featured" aria-labelledby="bh-merch-featured-title">
-          <h2 id="bh-merch-featured-title">{copy.featured}</h2>
-          <div className="bh-merch-grid">
-            {featured.map((item) => (
-              <ProductCard key={`f-${item.id}`} item={item} locale={locale} />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {items.length ? (
-        <section aria-labelledby="bh-merch-all-title">
-          <h2 id="bh-merch-all-title" className="bh-merch-label" style={{ marginBottom: '1rem' }}>
-            {copy.catalogue}
-          </h2>
-          <div className="bh-merch-grid">
-            {items.map((item) => (
-              <ProductCard key={item.id} item={item} locale={locale} />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      <div style={{ marginTop: '2rem' }}>
-        <button type="button" className="bh-merch-share" onClick={onOpenCart}>
-          {copy.openCart}
-        </button>
-      </div>
     </div>
   )
 }
 
-const ProductCard = ({ item, locale }) => (
-  <A className="bh-merch-card" href={`/merchandising/${item.slug}`}>
-    <div className="bh-merch-card-media">{item.cover ? <img src={item.cover} alt="" loading="lazy" /> : null}</div>
-    <div className="bh-merch-card-body">
-      {item.collectionTitle ? <small style={{ color: 'var(--merch-muted)' }}>{item.collectionTitle}</small> : null}
-      <strong>{displayTitle(item.title)}</strong>
-      <span dir="ltr">{formatShopPrice(item.price, locale)}</span>
+const MerchShot = ({ src }) => {
+  const [ready, setReady] = useState(false)
+  return (
+    <span className={`bh-merch-shot${ready || !src ? ' is-ready' : ''}`}>
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          ref={(node) => {
+            if (node?.complete) setReady(true)
+          }}
+          onLoad={() => setReady(true)}
+        />
+      ) : null}
+    </span>
+  )
+}
+
+const priceLine = (item, locale) => (
+  <span className="bh-merch-price" dir="ltr">
+    {formatShopPrice(item.price, locale)}
+    {item.compareAtPrice ? <s>{formatShopPrice(item.compareAtPrice, locale)}</s> : null}
+  </span>
+)
+
+const FeaturedSpotlight = ({ item, locale, copy }) => (
+  <A className="bh-merch-spotlight" href={`/merchandising/${item.slug}`}>
+    <div className="bh-merch-spotlight-media">
+      <MerchShot src={item.cover} />
+    </div>
+    <div className="bh-merch-spotlight-copy">
+      <p className="bh-merch-collection">{item.collectionTitle || categoryLabel(item.category, locale) || copy.defaultCollection}</p>
+      <h3>{displayTitle(item.title)}</h3>
+      {item.summary ? <p>{item.summary}</p> : null}
+      <div className="bh-merch-spotlight-meta">
+        {priceLine(item, locale)}
+        <span className={`bh-merch-badge${item.inStock ? '' : ' is-out'}`}>{item.inStock ? copy.inStock : copy.outOnly}</span>
+      </div>
+      <span className="bh-merch-order">{copy.viewPiece}</span>
     </div>
   </A>
+)
+
+const ProductCard = ({ item, locale, copy, featured = false, index = 0 }) => (
+  <A className={`bh-merch-card${featured ? ' is-featured' : ''}`} href={`/merchandising/${item.slug}`} style={{ '--i': index }}>
+    <div className="bh-merch-card-media">
+      <MerchShot src={item.cover} />
+      <span className={`bh-merch-badge${item.inStock ? '' : ' is-out'}`}>{item.inStock ? copy.inStock : copy.outOnly}</span>
+    </div>
+    <div className="bh-merch-card-body">
+      <small>{item.collectionTitle || categoryLabel(item.category, locale) || copy.kinds?.[item.kind] || copy.defaultCollection}</small>
+      <strong>{displayTitle(item.title)}</strong>
+      {priceLine(item, locale)}
+    </div>
+  </A>
+)
+
+const CatalogSkeleton = () => (
+  <div className="bh-merch-skel is-catalog" aria-busy="true" aria-live="polite">
+    <div className="bh-merch-skel-hero">
+      <i />
+      <div>
+        <i />
+        <i />
+        <i />
+      </div>
+    </div>
+    <div className="bh-merch-skel-grid">
+      <i />
+      <i />
+      <i />
+    </div>
+  </div>
 )
 
 export const Merchandising = ({ slug = null }) => {
@@ -169,7 +268,7 @@ export const Merchandising = ({ slug = null }) => {
 
   return (
     <div className="bh-merch">
-      {slug ? <ProductPage slug={slug} onOpenCart={openCart} onSettings={onSettings} /> : <Catalog onOpenCart={openCart} onSettings={onSettings} />}
+      {slug ? <ProductPage slug={slug} onOpenCart={openCart} onSettings={onSettings} /> : <Catalog onSettings={onSettings} />}
       {count && !cartOpen ? (
         <button type="button" className="bh-merch-cart-btn" onClick={openCart}>
           <span>{copy.cart}</span>

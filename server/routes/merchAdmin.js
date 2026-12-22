@@ -447,33 +447,41 @@ merchAdminRouter.get('/inventory/movements', gate('merch.inventory'), async (req
   }
 })
 
+const orderFilterFromQuery = (query) => {
+  const filter = {}
+  if (ORDER_STATUSES.includes(query.status)) filter.status = query.status
+  if (PAYMENT_STATUSES.includes(query.paymentStatus)) filter.paymentStatus = query.paymentStatus
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const windowKey = text(query.paymentWindow, 20)
+  if (windowKey === 'overdue') {
+    filter.paymentStatus = filter.paymentStatus || 'pending'
+    filter.plannedPaymentDate = { $gt: '', $lt: today }
+  } else if (windowKey === 'upcoming') {
+    filter.paymentStatus = filter.paymentStatus || 'pending'
+    filter.plannedPaymentDate = { $gt: today }
+  } else if (windowKey === 'today') {
+    filter.paymentStatus = filter.paymentStatus || 'pending'
+    filter.plannedPaymentDate = today
+  }
+  const planned = text(query.plannedPaymentDate, 10)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(planned)) filter.plannedPaymentDate = planned
+  const q = text(query.q, 80)
+  if (q) {
+    const safe = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    filter.$or = [
+      { reference: new RegExp(safe, 'i') },
+      { 'customer.phone': new RegExp(safe, 'i') },
+      { 'customer.lastName': new RegExp(safe, 'i') },
+      { 'customer.firstName': new RegExp(safe, 'i') },
+    ]
+  }
+  return filter
+}
+
 /* ── Orders ── */
 merchAdminRouter.get('/orders', gate('merch.orders', 'merch.finance'), async (req, res, next) => {
   try {
-    const filter = {}
-    if (ORDER_STATUSES.includes(req.query.status)) filter.status = req.query.status
-    if (PAYMENT_STATUSES.includes(req.query.paymentStatus)) filter.paymentStatus = req.query.paymentStatus
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-    const windowKey = text(req.query.paymentWindow, 20)
-    if (windowKey === 'overdue') {
-      filter.paymentStatus = 'pending'
-      filter.plannedPaymentDate = { $gt: '', $lt: today }
-    } else if (windowKey === 'upcoming') {
-      filter.paymentStatus = 'pending'
-      filter.plannedPaymentDate = { $gt: today }
-    } else if (windowKey === 'today') {
-      filter.paymentStatus = 'pending'
-      filter.plannedPaymentDate = today
-    }
-    const q = text(req.query.q, 80)
-    if (q) {
-      filter.$or = [
-        { reference: new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') },
-        { 'customer.phone': new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') },
-        { 'customer.lastName': new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') },
-        { 'customer.firstName': new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') },
-      ]
-    }
+    const filter = orderFilterFromQuery(req.query)
     const docs = await MerchOrder.find(filter).sort({ createdAt: -1 }).limit(300).lean()
     const canFinance = can(req.actor, 'merch.finance') || can(req.actor, '*')
     res.json({
@@ -534,10 +542,10 @@ merchAdminRouter.patch('/orders/:id', gate('merch.orders'), async (req, res, nex
   }
 })
 
-merchAdminRouter.get('/orders.csv', gate('merch.orders', 'merch.finance'), async (_req, res, next) => {
+merchAdminRouter.get('/orders.csv', gate('merch.orders', 'merch.finance'), async (req, res, next) => {
   try {
-    const docs = await MerchOrder.find().sort({ createdAt: -1 }).limit(2000).lean()
-    const header = ['reference', 'status', 'paymentStatus', 'plannedPaymentDate', 'customer', 'phone', 'city', 'total', 'currency', 'createdAt']
+    const docs = await MerchOrder.find(orderFilterFromQuery(req.query)).sort({ createdAt: -1 }).limit(2000).lean()
+    const header = ['reference', 'status', 'paymentStatus', 'plannedPaymentDate', 'customer', 'phone', 'city', 'products', 'quantity', 'total', 'currency', 'createdAt']
     const rows = docs.map((doc) =>
       [
         doc.reference,
@@ -547,6 +555,10 @@ merchAdminRouter.get('/orders.csv', gate('merch.orders', 'merch.finance'), async
         `${doc.customer.firstName} ${doc.customer.lastName}`,
         doc.customer.phone,
         doc.customer.city || '',
+        (doc.lines || [])
+          .map((line) => `${line.title} ×${line.quantity}${line.attributes && Object.keys(line.attributes).length ? ` (${Object.values(line.attributes).join(', ')})` : ''}`)
+          .join(' | '),
+        (doc.lines || []).reduce((sum, line) => sum + (Number(line.quantity) || 0), 0),
         doc.total,
         doc.currency,
         doc.createdAt?.toISOString?.() || '',

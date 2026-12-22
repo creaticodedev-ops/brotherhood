@@ -1,5 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { addDaysYmd, todayYmd } from './merchDisplay'
+import { bindOverlay, placeOverlay } from './placeOverlay'
 
 const pad = (n) => String(n).padStart(2, '0')
 const ymd = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`
@@ -23,17 +25,26 @@ const weekdayLabels = (locale) => {
 export const MerchDateField = ({ value, onChange, locale = 'fr', invalid = false, label, min, max, labelledBy, describedBy }) => {
   const id = useId()
   const root = useRef(null)
+  const panel = useRef(null)
   const [open, setOpen] = useState(false)
+  const [style, setStyle] = useState(null)
   const selected = parse(value)
   const today = todayYmd()
   const minDay = min || today
   const maxDay = max || addDaysYmd(today, 180)
   const [cursor, setCursor] = useState(() => selected || parse(today))
 
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const reposition = () => setStyle(placeOverlay(root.current, panel.current, { matchWidth: false, prefer: 'top' }))
+    return bindOverlay(reposition)
+  }, [open, cursor.y, cursor.m])
+
   useEffect(() => {
     if (!open) return undefined
     const onDoc = (event) => {
-      if (!root.current?.contains(event.target)) setOpen(false)
+      if (root.current?.contains(event.target) || panel.current?.contains(event.target)) return
+      setOpen(false)
     }
     const onKey = (event) => {
       if (event.key === 'Escape') setOpen(false)
@@ -83,8 +94,14 @@ export const MerchDateField = ({ value, onChange, locale = 'fr', invalid = false
         <span className={selected ? '' : 'is-placeholder'}>{display}</span>
         <span aria-hidden="true">▾</span>
       </button>
-      {open ? (
-        <div className="bh-merch-date-panel" role="dialog" aria-label={label}>
+      {open ? createPortal(
+        <div
+          ref={panel}
+          className="bh-merch-date-panel is-portal"
+          role="dialog"
+          aria-label={label}
+          style={{ ...(style || { position: 'fixed', visibility: 'hidden' }), width: '18.75rem', zIndex: 160 }}
+        >
           <div className="bh-merch-date-nav">
             <button type="button" onClick={() => setCursor((prev) => (prev.m === 0 ? { y: prev.y - 1, m: 11, d: 1 } : { y: prev.y, m: prev.m - 1, d: 1 }))}>
               ‹
@@ -120,7 +137,8 @@ export const MerchDateField = ({ value, onChange, locale = 'fr', invalid = false
               )
             })}
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   )

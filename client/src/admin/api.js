@@ -240,6 +240,20 @@ export const adminApi = {
   merchMovements: (productId, signal) =>
     request(`/merch/inventory/movements${productId ? `?productId=${encodeURIComponent(productId)}` : ''}`, { signal }),
   merchOrders: (params = {}, signal) => request(`/merch/orders?${new URLSearchParams(Object.entries(params).filter(([, value]) => value))}`, { signal }),
+  exportMerchOrders: async (params = {}) => {
+    const response = await fetch(`/api/admin/merch/orders.csv?${new URLSearchParams(Object.entries(params).filter(([, value]) => value))}`, {
+      credentials: 'same-origin',
+    })
+    if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status })
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'merch-orders.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+  },
   merchOrder: (id, signal) => request(`/merch/orders/${encodeURIComponent(id)}`, { signal }),
   updateMerchOrder: (id, body) => request(`/merch/orders/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   merchSettings: (signal) => request('/merch/settings', { signal }),
