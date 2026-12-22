@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { formatMad, loadMerchCatalog } from './merchApi'
+import { loadMerchCatalog } from './merchApi'
 import { cartCount, useMerchCart } from './merchCart'
+import { displayTitle, formatShopPrice } from './merchDisplay'
 import { MerchCartDrawer } from './MerchCartDrawer'
 import { ProductPage } from './ProductPage'
 import { A, useCopy, usePageMeta } from './ui'
@@ -149,8 +150,8 @@ const ProductCard = ({ item, locale }) => (
     <div className="bh-merch-card-media">{item.cover ? <img src={item.cover} alt="" loading="lazy" /> : null}</div>
     <div className="bh-merch-card-body">
       {item.collectionTitle ? <small style={{ color: 'var(--merch-muted)' }}>{item.collectionTitle}</small> : null}
-      <strong>{item.title}</strong>
-      <span>{formatMad(item.price, item.currency || 'MAD', locale)}</span>
+      <strong>{displayTitle(item.title)}</strong>
+      <span dir="ltr">{formatShopPrice(item.price, locale)}</span>
     </div>
   </A>
 )
@@ -169,10 +170,10 @@ export const Merchandising = ({ slug = null }) => {
   return (
     <div className="bh-merch">
       {slug ? <ProductPage slug={slug} onOpenCart={openCart} onSettings={onSettings} /> : <Catalog onOpenCart={openCart} onSettings={onSettings} />}
-      {count ? (
+      {count && !cartOpen ? (
         <button type="button" className="bh-merch-cart-btn" onClick={openCart}>
           <span>{copy.cart}</span>
-          <strong>{count}</strong>
+          <strong key={count}>{count}</strong>
         </button>
       ) : null}
       <MerchCartDrawer open={cartOpen} onClose={closeCart} settings={settings} />

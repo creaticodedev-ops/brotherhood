@@ -453,6 +453,18 @@ merchAdminRouter.get('/orders', gate('merch.orders', 'merch.finance'), async (re
     const filter = {}
     if (ORDER_STATUSES.includes(req.query.status)) filter.status = req.query.status
     if (PAYMENT_STATUSES.includes(req.query.paymentStatus)) filter.paymentStatus = req.query.paymentStatus
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Casablanca', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+    const windowKey = text(req.query.paymentWindow, 20)
+    if (windowKey === 'overdue') {
+      filter.paymentStatus = 'pending'
+      filter.plannedPaymentDate = { $gt: '', $lt: today }
+    } else if (windowKey === 'upcoming') {
+      filter.paymentStatus = 'pending'
+      filter.plannedPaymentDate = { $gt: today }
+    } else if (windowKey === 'today') {
+      filter.paymentStatus = 'pending'
+      filter.plannedPaymentDate = today
+    }
     const q = text(req.query.q, 80)
     if (q) {
       filter.$or = [
@@ -525,15 +537,16 @@ merchAdminRouter.patch('/orders/:id', gate('merch.orders'), async (req, res, nex
 merchAdminRouter.get('/orders.csv', gate('merch.orders', 'merch.finance'), async (_req, res, next) => {
   try {
     const docs = await MerchOrder.find().sort({ createdAt: -1 }).limit(2000).lean()
-    const header = ['reference', 'status', 'paymentStatus', 'customer', 'phone', 'city', 'total', 'currency', 'createdAt']
+    const header = ['reference', 'status', 'paymentStatus', 'plannedPaymentDate', 'customer', 'phone', 'city', 'total', 'currency', 'createdAt']
     const rows = docs.map((doc) =>
       [
         doc.reference,
         doc.status,
         doc.paymentStatus,
+        doc.plannedPaymentDate || '',
         `${doc.customer.firstName} ${doc.customer.lastName}`,
         doc.customer.phone,
-        doc.customer.city,
+        doc.customer.city || '',
         doc.total,
         doc.currency,
         doc.createdAt?.toISOString?.() || '',

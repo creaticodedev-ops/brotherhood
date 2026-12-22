@@ -11,6 +11,7 @@ test('public order payload never exposes phone, address or internal notes', () =
       status: 'new',
       paymentStatus: 'pending',
       paymentMethod: 'cod',
+      plannedPaymentDate: '2026-12-24',
       deliveryMethod: 'pickup',
       deliveryLabel: 'Pickup',
       deliveryFee: 0,
@@ -39,6 +40,7 @@ test('public order payload never exposes phone, address or internal notes', () =
   assert.equal(publicOrder.history, undefined)
   assert.equal(publicOrder.customer.firstName, 'Sara')
   assert.equal(publicOrder.customer.city, 'Safi')
+  assert.equal(publicOrder.plannedPaymentDate, '2026-12-24')
 })
 
 test('financial merch permissions stay admin-only', () => {

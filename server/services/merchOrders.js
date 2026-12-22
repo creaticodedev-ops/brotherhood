@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto'
+import { parsePhoneNumberFromString } from 'libphonenumber-js/max'
 import { MerchOrder, toOrder } from '../models/MerchOrder.js'
 import { availableStock, MerchProduct } from '../models/MerchProduct.js'
 import { loadMerchSettings } from '../models/MerchSettings.js'
+import { isPlannedPaymentDate } from './merchDisplay.js'
 import { commitOrderStock, findVariant, releaseOrderStock, reserveStock } from './merchStock.js'
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, max) : '')
@@ -10,6 +12,16 @@ export const makeOrderReference = () => {
   const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '')
   const rand = randomBytes(3).toString('hex').toUpperCase()
   return `BH-${stamp}-${rand}`
+}
+
+const parseMoroccanPhone = (value) => {
+  const compact = typeof value === 'string' ? value.trim().replace(/[\s().\-\u00a0\u202f]/g, '').slice(0, 32) : ''
+  const input = compact.startsWith('00') ? `+${compact.slice(2)}` : compact
+  if (!input) return null
+  const parsed = parsePhoneNumberFromString(input, 'MA')
+  if (!parsed?.isValid()) return null
+  if (parsed.country && parsed.country !== 'MA') return null
+  return parsed.number
 }
 
 /** Server-side pricing only — never trust client totals. */
@@ -72,30 +84,20 @@ export const createMerchOrder = async (body, { ip = '' } = {}) => {
 
   const firstName = text(body.firstName, 80)
   const lastName = text(body.lastName, 80)
-  const phone = text(body.phone, 40)
-  const city = text(body.city, 80)
-  const address = text(body.address, 300)
-  const notes = text(body.notes, 1000)
+  const phone = parseMoroccanPhone(body.phone)
+  const plannedPaymentDate = text(body.plannedPaymentDate, 10)
   const fields = {}
   if (firstName.length < 2) fields.firstName = 'required'
   if (lastName.length < 2) fields.lastName = 'required'
-  if (phone.length < 8) fields.phone = 'invalid'
-  if (city.length < 2) fields.city = 'required'
-
-  const delivery = (settings.deliveryMethods || []).find((item) => item.id === body.deliveryMethod && item.enabled !== false)
-  if (!delivery) fields.deliveryMethod = 'invalid'
-  if (delivery?.requiresAddress && address.length < 5) fields.address = 'required'
-
-  const payment = (settings.paymentMethods || []).find((item) => item.id === (body.paymentMethod || 'cod') && item.enabled !== false)
-  if (!payment) fields.paymentMethod = 'invalid'
+  if (!phone) fields.phone = 'invalid'
+  if (!isPlannedPaymentDate(plannedPaymentDate)) fields.plannedPaymentDate = 'invalid'
 
   if (Object.keys(fields).length) {
     throw Object.assign(new Error('Invalid order'), { status: 422, expose: 'Invalid order', fields })
   }
 
   const { lines, subtotal } = await buildOrderLines(body.items)
-  const deliveryFee = Number(delivery.fee) || 0
-  const total = Math.round((subtotal + deliveryFee) * 100) / 100
+  const total = subtotal
 
   let reference = makeOrderReference()
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -107,11 +109,12 @@ export const createMerchOrder = async (body, { ip = '' } = {}) => {
     reference,
     status: 'new',
     paymentStatus: 'pending',
-    paymentMethod: payment.id,
-    customer: { firstName, lastName, phone, city, address, notes },
-    deliveryMethod: delivery.id,
-    deliveryLabel: delivery.label,
-    deliveryFee,
+    paymentMethod: 'planned',
+    plannedPaymentDate,
+    customer: { firstName, lastName, phone, city: '', address: '', notes: '' },
+    deliveryMethod: 'none',
+    deliveryLabel: '',
+    deliveryFee: 0,
     lines,
     subtotal,
     total,
@@ -119,7 +122,7 @@ export const createMerchOrder = async (body, { ip = '' } = {}) => {
     stockReserved: true,
     stockReleased: false,
     idempotencyKey,
-    history: [{ action: 'created', detail: `From ${ip || 'public'}`, author: 'public' }],
+    history: [{ action: 'created', detail: `From ${ip || 'public'} · planned ${plannedPaymentDate}`, author: 'public' }],
   })
 
   try {

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { presentAttribute, sanitizePublicCopy } from '../services/merchDisplay.js'
 
 export const PRODUCT_KINDS = ['clothing', 'accessory', 'solidarity', 'limited', 'seasonal', 'other']
 
@@ -111,8 +112,8 @@ export const toProduct = (doc, { publicView = false } = {}) => {
     id: String(doc._id),
     slug: doc.slug,
     title: doc.title,
-    summary: doc.summary || '',
-    description: doc.description || '',
+    summary: publicView ? sanitizePublicCopy(doc.summary) : doc.summary || '',
+    description: publicView ? sanitizePublicCopy(doc.description) : doc.description || '',
     kind: doc.kind || 'other',
     category: doc.category || '',
     collection: doc.collection ? String(doc.collection) : null,
@@ -122,24 +123,27 @@ export const toProduct = (doc, { publicView = false } = {}) => {
     compareAtPrice: doc.compareAtPrice ?? null,
     currency: doc.currency || 'MAD',
     images: (doc.images || []).map(({ src, alt }) => ({ src, alt: alt || '' })),
-    attributes: (doc.attributes || []).map((attr) => ({
-      id: attr.id,
-      name: attr.name,
-      kind: attr.kind || 'text',
-      options: (attr.options || []).map((opt) => ({
-        id: opt.id,
-        label: opt.label,
-        value: opt.value || opt.id,
-        hex: opt.hex || '',
-      })),
-    })),
+    attributes: (doc.attributes || []).map((attr) => {
+      const base = {
+        id: attr.id,
+        name: attr.name,
+        kind: attr.kind || 'text',
+        options: (attr.options || []).map((opt) => ({
+          id: opt.id,
+          label: opt.label,
+          value: opt.value || opt.id,
+          hex: opt.hex || '',
+        })),
+      }
+      return publicView ? presentAttribute(base) : base
+    }),
     variants,
     sections: {
-      specs: doc.sections?.specs || '',
-      sizeGuide: doc.sections?.sizeGuide || '',
-      care: doc.sections?.care || '',
-      delivery: doc.sections?.delivery || '',
-      solidarity: doc.sections?.solidarity || '',
+      specs: publicView ? sanitizePublicCopy(doc.sections?.specs) : doc.sections?.specs || '',
+      sizeGuide: publicView ? sanitizePublicCopy(doc.sections?.sizeGuide) : doc.sections?.sizeGuide || '',
+      care: publicView ? sanitizePublicCopy(doc.sections?.care) : doc.sections?.care || '',
+      delivery: publicView ? sanitizePublicCopy(doc.sections?.delivery) : doc.sections?.delivery || '',
+      solidarity: publicView ? sanitizePublicCopy(doc.sections?.solidarity) : doc.sections?.solidarity || '',
     },
     missionSlug: doc.missionSlug || '',
     featured: Boolean(doc.featured),
@@ -159,7 +163,7 @@ export const toPublicProductCard = (doc) => {
     id: String(doc._id),
     slug: doc.slug,
     title: doc.title,
-    summary: doc.summary || '',
+    summary: sanitizePublicCopy(doc.summary),
     kind: doc.kind || 'other',
     category: doc.category || '',
     collectionSlug: doc.collectionSlug || '',

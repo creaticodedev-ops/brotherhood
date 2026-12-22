@@ -19,44 +19,35 @@ export const reserveStock = async (lines, { orderId = null, actor = 'system' } =
       const variantId = line.variantId
       if (!quantity || !variantId) throw Object.assign(new Error('Invalid quantity'), { status: 422, expose: 'Invalid quantity' })
 
-      const before = await MerchProduct.findById(line.productId).lean()
-      if (!before) throw Object.assign(new Error('Product unavailable'), { status: 409, expose: 'Product unavailable' })
-      const beforeVariant = (before.variants || []).find((item) => item.id === variantId)
-      if (!beforeVariant || beforeVariant.available === false || availableStock(beforeVariant) < quantity) {
-        throw Object.assign(new Error('Insufficient stock'), { status: 409, expose: 'Insufficient stock' })
-      }
-
-      const result = await MerchProduct.updateOne({ _id: line.productId }, [
-        {
-          $set: {
+      let doc = null
+      let variant = null
+      for (let attempt = 0; attempt < 6 && !doc; attempt += 1) {
+        const before = await MerchProduct.findById(line.productId).lean()
+        if (!before) throw Object.assign(new Error('Product unavailable'), { status: 409, expose: 'Product unavailable' })
+        const beforeVariant = (before.variants || []).find((item) => item.id === variantId)
+        if (!beforeVariant || beforeVariant.available === false || availableStock(beforeVariant) < quantity) {
+          throw Object.assign(new Error('Insufficient stock'), { status: 409, expose: 'Insufficient stock' })
+        }
+        const currentReserved = beforeVariant.reserved || 0
+        const reservedMatch = currentReserved === 0 ? { $in: [0, null] } : currentReserved
+        doc = await MerchProduct.findOneAndUpdate(
+          {
+            _id: line.productId,
             variants: {
-              $map: {
-                input: '$variants',
-                as: 'v',
-                in: {
-                  $cond: [
-                    {
-                      $and: [
-                        { $eq: ['$$v.id', variantId] },
-                        { $ne: ['$$v.available', false] },
-                        { $gte: [{ $subtract: ['$$v.stock', { $ifNull: ['$$v.reserved', 0] }] }, quantity] },
-                      ],
-                    },
-                    {
-                      $mergeObjects: ['$$v', { reserved: { $add: [{ $ifNull: ['$$v.reserved', 0] }, quantity] } }],
-                    },
-                    '$$v',
-                  ],
-                },
+              $elemMatch: {
+                id: variantId,
+                available: { $ne: false },
+                reserved: reservedMatch,
+                stock: { $gte: currentReserved + quantity },
               },
             },
           },
-        },
-      ])
-
-      const doc = await MerchProduct.findById(line.productId)
-      const variant = findVariant(doc, variantId)
-      if (!result.modifiedCount || !variant || (variant.reserved || 0) < (beforeVariant.reserved || 0) + quantity) {
+          { $inc: { 'variants.$.reserved': quantity } },
+          { new: true },
+        )
+        if (doc) variant = findVariant(doc, variantId)
+      }
+      if (!doc || !variant) {
         throw Object.assign(new Error('Insufficient stock'), { status: 409, expose: 'Insufficient stock' })
       }
 

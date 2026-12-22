@@ -1,19 +1,25 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { attributeLabel, formatMad, submitMerchOrder } from './merchApi'
+import { createPortal } from 'react-dom'
+import { submitMerchOrder } from './merchApi'
 import { cartCount, cartSubtotal, clearCart, removeFromCart, setCartQuantity, useMerchCart } from './merchCart'
+import { formatShopPrice, isMoroccanPhone, isPlannedDate, toMoroccanE164, variantCaption } from './merchDisplay'
+import { MerchDateField } from './MerchDateField'
 import { A, useCopy } from './ui'
 
 const blank = {
   firstName: '',
   lastName: '',
   phone: '',
-  city: '',
-  address: '',
-  notes: '',
-  deliveryMethod: '',
-  paymentMethod: '',
+  plannedPaymentDate: '',
   website: '',
 }
+
+const FieldError = ({ id, children }) =>
+  children ? (
+    <span id={id} className="bh-merch-field-error" role="alert">
+      {children}
+    </span>
+  ) : null
 
 export const MerchCartDrawer = ({ open, onClose, settings }) => {
   const { pack, locale } = useCopy()
@@ -29,14 +35,9 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
   const [order, setOrder] = useState(null)
   const [idempotencyKey, setIdempotencyKey] = useState('')
 
-  const deliveryMethods = useMemo(() => settings?.deliveryMethods || [], [settings?.deliveryMethods])
-  const paymentMethods = useMemo(() => settings?.paymentMethods || [], [settings?.paymentMethods])
-  const currency = settings?.currency || 'MAD'
-  const delivery = deliveryMethods.find((item) => item.id === form.deliveryMethod) || deliveryMethods[0]
-  const deliveryFee = Number(delivery?.fee) || 0
   const subtotal = cartSubtotal(cart)
-  const total = Math.round((subtotal + (step === 'checkout' || step === 'confirm' ? deliveryFee : 0)) * 100) / 100
   const itemCount = cart.items.length
+  const lines = useMemo(() => cart.items, [cart.items])
 
   useEffect(() => {
     if (!open) return undefined
@@ -63,18 +64,18 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
   }, [open, itemCount])
 
   useEffect(() => {
-    if (!deliveryMethods.length) return
-    const fallbackDelivery = deliveryMethods[0].id
-    const fallbackPayment = paymentMethods[0]?.id || 'cod'
-    setForm((prev) => {
-      const deliveryMethod = prev.deliveryMethod || fallbackDelivery
-      const paymentMethod = prev.paymentMethod || fallbackPayment
-      if (deliveryMethod === prev.deliveryMethod && paymentMethod === prev.paymentMethod) return prev
-      return { ...prev, deliveryMethod, paymentMethod }
-    })
-  }, [deliveryMethods, paymentMethods])
+    if (!Object.keys(fields).length) return undefined
+    const node = panelRef.current?.querySelector('[aria-invalid="true"]')
+    if (!(node instanceof HTMLElement)) return undefined
+    node.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    node.focus({ preventScroll: true })
+    return undefined
+  }, [fields])
 
-  const patch = (key, value) => setForm((prev) => ({ ...prev, [key]: value }))
+  const patch = (key, value) => {
+    setForm((prev) => ({ ...prev, [key]: value }))
+    setFields((prev) => (prev[key] ? { ...prev, [key]: '' } : prev))
+  }
 
   const startCheckout = () => {
     if (!cart.items.length) return
@@ -82,17 +83,32 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
     setStep('checkout')
   }
 
+  const validate = () => {
+    const next = {}
+    if (form.firstName.trim().length < 2) next.firstName = copy.firstNameInvalid
+    if (form.lastName.trim().length < 2) next.lastName = copy.lastNameInvalid
+    if (!isMoroccanPhone(form.phone) && !isMoroccanPhone(toMoroccanE164(form.phone))) next.phone = copy.phoneInvalid
+    if (!isPlannedDate(form.plannedPaymentDate)) next.plannedPaymentDate = copy.dateInvalid
+    setFields(next)
+    return !Object.keys(next).length
+  }
+
   const submit = async (event) => {
     event.preventDefault()
     if (busy || form.website) return
+    if (!validate()) {
+      setError(copy.formInvalid)
+      return
+    }
     setBusy(true)
     setError('')
-    setFields({})
     try {
       const data = await submitMerchOrder({
-        ...form,
-        deliveryMethod: form.deliveryMethod || delivery?.id,
-        paymentMethod: form.paymentMethod || paymentMethods[0]?.id || 'cod',
+        firstName: form.firstName,
+        lastName: form.lastName,
+        phone: toMoroccanE164(form.phone) || form.phone,
+        plannedPaymentDate: form.plannedPaymentDate,
+        website: form.website,
         idempotencyKey,
         items: cart.items.map((item) => ({
           productId: item.productId,
@@ -104,17 +120,20 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
       clearCart()
       setStep('confirm')
     } catch (err) {
-      setError(err.message || copy.orderError)
-      setFields(err.fields || {})
+      const mapped = {}
+      if (err.fields?.firstName) mapped.firstName = copy.firstNameInvalid
+      if (err.fields?.lastName) mapped.lastName = copy.lastNameInvalid
+      if (err.fields?.phone) mapped.phone = copy.phoneInvalid
+      if (err.fields?.plannedPaymentDate) mapped.plannedPaymentDate = copy.dateInvalid
+      setFields(mapped)
+      setError(err.status === 409 ? copy.stockError : copy.orderError)
     } finally {
       setBusy(false)
     }
   }
 
-  const lines = useMemo(() => cart.items, [cart.items])
-
-  return (
-    <div className={`bh-merch-drawer-root${open ? ' is-open' : ''}`} inert={!open || undefined}>
+  return createPortal(
+    <div className={`bh-merch bh-merch-drawer-root${open ? ' is-open' : ''}${step === 'checkout' ? ' is-checkout' : ''}`} inert={!open || undefined}>
       <div className="bh-merch-drawer-scrim" onClick={onClose} aria-hidden="true" />
       <aside ref={panelRef} className="bh-merch-drawer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header className="bh-merch-drawer-head">
@@ -125,6 +144,7 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
                 {cartCount(cart)} {copy.items}
               </p>
             ) : null}
+            {step === 'checkout' ? <p className="bh-merch-stock">{copy.checkoutLead}</p> : null}
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label={copy.closeCart}>
             ×
@@ -134,94 +154,126 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
         <div className="bh-merch-drawer-body">
           {step === 'confirm' && order ? (
             <div className="bh-merch-confirm">
+              <span className="bh-merch-confirm-mark" aria-hidden="true">
+                ✓
+              </span>
               <p>{settings?.confirmationMessage || copy.confirmLead}</p>
+              <p className="bh-merch-label">{copy.confirmRef}</p>
               <code dir="ltr">{order.reference}</code>
               <p>
-                {copy.confirmTotal}: {formatMad(order.total, order.currency || currency, locale)}
+                {copy.confirmTotal}: {formatShopPrice(order.total, locale)}
               </p>
+              {order.plannedPaymentDate ? (
+                <p className="bh-merch-stock">
+                  {copy.plannedPayment}: <span dir="ltr">{order.plannedPaymentDate}</span>
+                </p>
+              ) : null}
               <button type="button" className="bh-merch-order" onClick={onClose}>
                 {copy.continueShopping}
               </button>
             </div>
           ) : null}
 
-          {step === 'cart' ? (
-            lines.length ? (
-              lines.map((item) => (
-                <article key={`${item.productId}-${item.variantId}`} className="bh-merch-line">
-                  {item.image ? <img src={item.image} alt="" loading="lazy" /> : <div />}
-                  <div className="bh-merch-line-meta">
-                    <strong>{item.title}</strong>
-                    {attributeLabel(item.attributes) ? <small>{attributeLabel(item.attributes)}</small> : null}
-                    <strong>{formatMad(item.unitPrice * item.quantity, item.currency || currency, locale)}</strong>
-                    <div className="bh-merch-qty" role="group" aria-label={copy.quantity}>
-                      <button type="button" aria-label={copy.decrease} onClick={() => setCartQuantity(item.productId, item.variantId, item.quantity - 1)}>
-                        −
-                      </button>
-                      <span>{item.quantity}</span>
-                      <button type="button" aria-label={copy.increase} onClick={() => setCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
-                        +
-                      </button>
-                    </div>
-                    <button type="button" className="bh-merch-guide" onClick={() => removeFromCart(item.productId, item.variantId)}>
-                      {copy.remove}
-                    </button>
-                  </div>
-                </article>
-              ))
-            ) : (
-              <p className="bh-merch-empty">{copy.cartEmpty}</p>
-            )
-          ) : null}
+          {step !== 'confirm'
+            ? lines.length
+              ? (
+                <div className={step === 'checkout' ? 'bh-merch-checkout-summary' : undefined}>
+                  {lines.map((item) => (
+                    <article key={`${item.productId}-${item.variantId}`} className="bh-merch-line">
+                      {item.image ? <img src={item.image} alt="" loading="lazy" decoding="async" width="72" height="72" /> : <div />}
+                      <div className="bh-merch-line-meta">
+                        <strong>{item.title}</strong>
+                        {variantCaption(item.attributes) ? <small>{variantCaption(item.attributes)}</small> : null}
+                        <strong>{formatShopPrice(item.unitPrice * item.quantity, locale)}</strong>
+                        {step === 'cart' ? (
+                          <>
+                            <div className="bh-merch-qty" role="group" aria-label={copy.quantity}>
+                              <button type="button" aria-label={copy.decrease} onClick={() => setCartQuantity(item.productId, item.variantId, item.quantity - 1)}>
+                                −
+                              </button>
+                              <span className="bh-merch-qty-value">{item.quantity}</span>
+                              <button type="button" aria-label={copy.increase} onClick={() => setCartQuantity(item.productId, item.variantId, item.quantity + 1)}>
+                                +
+                              </button>
+                            </div>
+                            <button type="button" className="bh-merch-guide" onClick={() => removeFromCart(item.productId, item.variantId)}>
+                              {copy.remove}
+                            </button>
+                          </>
+                        ) : (
+                          <small>
+                            {copy.quantity}: {item.quantity}
+                          </small>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )
+              : step === 'cart'
+                ? <p className="bh-merch-empty">{copy.cartEmpty}</p>
+                : null
+            : null}
 
           {step === 'checkout' ? (
             <form id="bh-merch-checkout" className="bh-merch-checkout" onSubmit={submit} noValidate>
-              <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', left: '-9999px' }} value={form.website} onChange={(e) => patch('website', e.target.value)} />
-              <label>
-                {copy.firstName}
-                <input value={form.firstName} onChange={(e) => patch('firstName', e.target.value)} autoComplete="given-name" required aria-invalid={Boolean(fields.firstName)} />
-              </label>
-              <label>
-                {copy.lastName}
-                <input value={form.lastName} onChange={(e) => patch('lastName', e.target.value)} autoComplete="family-name" required aria-invalid={Boolean(fields.lastName)} />
-              </label>
+              <input tabIndex={-1} autoComplete="off" aria-hidden="true" className="bh-merch-hp" value={form.website} onChange={(e) => patch('website', e.target.value)} />
+              <div className="bh-merch-checkout-names">
+                <label>
+                  {copy.firstName}
+                  <input
+                    value={form.firstName}
+                    onChange={(e) => patch('firstName', e.target.value)}
+                    autoComplete="given-name"
+                    required
+                    aria-invalid={Boolean(fields.firstName)}
+                    aria-describedby={fields.firstName ? 'bh-err-first' : undefined}
+                  />
+                  <FieldError id="bh-err-first">{fields.firstName}</FieldError>
+                </label>
+                <label>
+                  {copy.lastName}
+                  <input
+                    value={form.lastName}
+                    onChange={(e) => patch('lastName', e.target.value)}
+                    autoComplete="family-name"
+                    required
+                    aria-invalid={Boolean(fields.lastName)}
+                    aria-describedby={fields.lastName ? 'bh-err-last' : undefined}
+                  />
+                  <FieldError id="bh-err-last">{fields.lastName}</FieldError>
+                </label>
+              </div>
               <label>
                 {copy.phone}
-                <input value={form.phone} onChange={(e) => patch('phone', e.target.value)} autoComplete="tel" inputMode="tel" required aria-invalid={Boolean(fields.phone)} />
+                <span className={`bh-merch-phone${fields.phone ? ' is-invalid' : ''}`}>
+                  <span aria-hidden="true">+212</span>
+                  <input
+                    value={form.phone.replace(/^\+?212/, '').replace(/^0/, '')}
+                    onChange={(e) => patch('phone', e.target.value)}
+                    autoComplete="tel-national"
+                    inputMode="tel"
+                    placeholder="6 12 34 56 78"
+                    required
+                    aria-invalid={Boolean(fields.phone)}
+                    aria-describedby={fields.phone ? 'bh-err-phone' : 'bh-phone-hint'}
+                  />
+                </span>
+                <small id="bh-phone-hint">{copy.phoneHint}</small>
+                <FieldError id="bh-err-phone">{fields.phone}</FieldError>
               </label>
               <label>
-                {copy.city}
-                <input value={form.city} onChange={(e) => patch('city', e.target.value)} autoComplete="address-level2" required aria-invalid={Boolean(fields.city)} />
-              </label>
-              <label>
-                {copy.delivery}
-                <select value={form.deliveryMethod} onChange={(e) => patch('deliveryMethod', e.target.value)} required>
-                  {deliveryMethods.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label} {item.fee ? `· ${formatMad(item.fee, currency, locale)}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {delivery?.requiresAddress !== false ? (
-                <label>
-                  {copy.address}
-                  <textarea value={form.address} onChange={(e) => patch('address', e.target.value)} autoComplete="street-address" required aria-invalid={Boolean(fields.address)} />
-                </label>
-              ) : null}
-              <label>
-                {copy.payment}
-                <select value={form.paymentMethod} onChange={(e) => patch('paymentMethod', e.target.value)} required>
-                  {paymentMethods.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {copy.notes}
-                <textarea value={form.notes} onChange={(e) => patch('notes', e.target.value)} />
+                {copy.plannedPayment}
+                <MerchDateField
+                  value={form.plannedPaymentDate}
+                  onChange={(value) => patch('plannedPaymentDate', value)}
+                  locale={locale}
+                  invalid={Boolean(fields.plannedPaymentDate)}
+                  describedBy={fields.plannedPaymentDate ? 'bh-err-date' : undefined}
+                  label={copy.plannedPaymentPick}
+                />
+                <small>{copy.plannedPaymentHint}</small>
+                <FieldError id="bh-err-date">{fields.plannedPaymentDate}</FieldError>
               </label>
               {settings?.checkoutNote ? <p className="bh-merch-stock">{settings.checkoutNote}</p> : null}
               {error ? (
@@ -235,13 +287,15 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
 
         {step !== 'confirm' ? (
           <footer className="bh-merch-drawer-foot">
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem' }}>
-              <span>{copy.subtotal}</span>
-              <strong>{formatMad(step === 'checkout' ? total : subtotal, currency, locale)}</strong>
+            <div className="bh-merch-total-row">
+              <span>{copy.total}</span>
+              <strong key={subtotal} className="bh-merch-total-value">
+                {formatShopPrice(subtotal, locale)}
+              </strong>
             </div>
             {step === 'cart' ? (
               <>
-                <button type="button" className="bh-merch-order" disabled={!lines.length || settings?.orderingEnabled === false} onClick={startCheckout}>
+                <button key="start-checkout" type="button" className="bh-merch-order" disabled={!lines.length || settings?.orderingEnabled === false} onClick={startCheckout}>
                   {settings?.orderingEnabled === false ? copy.orderingClosed : copy.checkout}
                 </button>
                 <A href="/merchandising" onClick={onClose} className="bh-merch-share">
@@ -250,7 +304,7 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
               </>
             ) : (
               <>
-                <button type="submit" form="bh-merch-checkout" className="bh-merch-order" disabled={busy || !lines.length}>
+                <button key="place-order" type="submit" form="bh-merch-checkout" className="bh-merch-order" disabled={busy || !lines.length}>
                   {busy ? copy.placing : copy.placeOrder}
                 </button>
                 <button type="button" className="bh-merch-share" onClick={() => setStep('cart')}>
@@ -261,6 +315,7 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
           </footer>
         ) : null}
       </aside>
-    </div>
+    </div>,
+    document.body,
   )
 }

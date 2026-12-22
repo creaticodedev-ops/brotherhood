@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { publicUrl } from '../config/site'
-import { attributeLabel, formatMad, loadMerchProduct } from './merchApi'
+import { loadMerchProduct } from './merchApi'
 import { addToCart } from './merchCart'
+import { displayTitle, formatShopPrice, presentProduct } from './merchDisplay'
 import { ProductGallery } from './ProductGallery'
 import { A, useCopy, usePageMeta } from './ui'
 
@@ -27,6 +28,32 @@ const optionAvailable = (product, selection, attrId, optionValue) => {
   })
 }
 
+const useInView = (active) => {
+  const ref = useRef(null)
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    if (!active) return undefined
+    const node = ref.current
+    if (!node) return undefined
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setOn(true)
+      return undefined
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setOn(true)
+          observer.disconnect()
+        }
+      },
+      { threshold: 0.16 },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [active])
+  return [ref, on]
+}
+
 export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
   const { pack, locale } = useCopy()
   const copy = pack.merch
@@ -34,21 +61,25 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
   const [selection, setSelection] = useState({})
   const [quantity, setQuantity] = useState(1)
   const [added, setAdded] = useState(false)
+  const [detailsRef, detailsOn] = useInView(Boolean(state.product))
+  const [relatedRef, relatedOn] = useInView(Boolean(state.related?.length))
+
+  const product = useMemo(() => presentProduct(state.product, copy), [state.product, copy])
 
   useEffect(() => {
     const controller = new AbortController()
     setState((prev) => ({ ...prev, loading: true, error: null }))
     loadMerchProduct(slug, controller.signal)
       .then((data) => {
-        const product = data.product
+        const next = data.product
         const initial = {}
-        for (const attr of product?.attributes || []) {
-          const first = (attr.options || []).find((opt) => optionAvailable(product, initial, attr.id, opt.value || opt.id))
+        for (const attr of next?.attributes || []) {
+          const first = (attr.options || []).find((opt) => optionAvailable(next, initial, attr.id, opt.value || opt.id))
           if (first) initial[attr.id] = first.value || first.id
         }
         setSelection(initial)
         setQuantity(1)
-        setState({ loading: false, error: null, product, related: data.related || [], settings: data.settings })
+        setState({ loading: false, error: null, product: data.product, related: data.related || [], settings: data.settings })
         onSettings?.(data.settings)
       })
       .catch((error) => {
@@ -56,9 +87,9 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
         setState({ loading: false, error, product: null, related: [], settings: null })
       })
     return () => controller.abort()
+    // copy is used only to pick the first available option labels; attributes ids stay stable
   }, [slug, onSettings])
 
-  const product = state.product
   const variant = useMemo(() => findVariant(product, selection), [product, selection])
   const images = useMemo(() => {
     const list = [...(variant?.images || []), ...(product?.images || [])]
@@ -74,9 +105,10 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
   const compare = variant?.compareAtPrice ?? product?.compareAtPrice
   const inStock = Boolean(variant?.available && (variant?.stock ?? 0) > 0)
   const maxStock = Math.max(0, variant?.stock || 0)
+  const heading = product?.displayTitle || product?.title || ''
 
   usePageMeta(
-    product ? `${product.title} — ${copy.shopName}` : copy.metaTitle,
+    product ? `${heading} — ${copy.shopName}` : copy.metaTitle,
     product?.summary || copy.metaDescription,
     product ? `/merchandising/${product.slug}` : '/merchandising',
   )
@@ -88,7 +120,7 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
     script.text = JSON.stringify({
       '@context': 'https://schema.org',
       '@type': 'Product',
-      name: product.title,
+      name: heading,
       description: product.summary || product.description,
       image: images.map((image) => publicUrl(image.src)),
       sku: variant?.sku || product.slug,
@@ -102,12 +134,16 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
     })
     document.head.appendChild(script)
     return () => script.remove()
-  }, [product, images, variant, price, inStock])
+  }, [product, images, variant, price, inStock, heading])
+
+  useEffect(() => {
+    if (quantity > 1 && maxStock && quantity > maxStock) setQuantity(maxStock)
+  }, [maxStock, quantity])
 
   const share = async () => {
     const url = publicUrl(`/merchandising/${product.slug}`)
     try {
-      if (navigator.share) await navigator.share({ title: product.title, text: product.summary, url })
+      if (navigator.share) await navigator.share({ title: heading, text: product.summary, url })
       else {
         await navigator.clipboard.writeText(url)
         setAdded('shared')
@@ -124,9 +160,15 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
       productId: product.id,
       variantId: variant.id,
       slug: product.slug,
-      title: product.title,
+      title: heading,
       sku: variant.sku,
-      attributes: variant.attributes,
+      attributes: Object.fromEntries(
+        (product.attributes || []).map((attr) => {
+          const value = variant.attributes?.[attr.id]
+          const option = (attr.options || []).find((opt) => String(opt.value || opt.id) === String(value))
+          return [attr.id, option?.label || value]
+        }),
+      ),
       image: images[0]?.src || '',
       unitPrice: price,
       quantity,
@@ -141,10 +183,14 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
   if (state.loading) {
     return (
       <div className="container bh-merch-top">
-        <div className="bh-merch-skel" aria-busy="true">
-          <i />
-          <i />
-          <i />
+        <div className="bh-merch-skel is-pdp" aria-busy="true" aria-live="polite">
+          <i className="is-media" />
+          <div>
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
         </div>
       </div>
     )
@@ -162,45 +208,47 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
   const sections = [
     ['description', product.description, copy.description],
     ['specs', product.sections?.specs, copy.specs],
-    ['sizeGuide', product.sections?.sizeGuide, copy.sizeGuide],
     ['care', product.sections?.care, copy.care],
+    ['sizeGuide', product.sections?.sizeGuide, copy.sizeGuide],
     ['delivery', product.sections?.delivery, copy.deliveryInfo],
     ['solidarity', product.sections?.solidarity, copy.solidarity],
   ].filter(([, value]) => value)
 
-  const moneyLabel = formatMad(price, product.currency || 'MAD', locale).replace(/\s*MAD\s*/i, ' DH').replace(/MADirhams?/i, 'DH')
-
   return (
-    <div className="bh-merch-top">
+    <div className="bh-merch-top bh-merch-pdp">
       <div className="container">
         <nav className="bh-merch-crumb" aria-label={copy.breadcrumb}>
           <A href="/merchandising">{copy.shopName}</A>
           <span aria-hidden="true">/</span>
-          <span>{product.title}</span>
+          <span>{heading}</span>
         </nav>
 
         <div className="bh-merch-hero">
-          <ProductGallery
-            images={images}
-            title={product.title}
-            labels={{
-              fullscreen: copy.fullscreen,
-              image: copy.image,
-              close: copy.close,
-              zoomIn: copy.zoomIn,
-              zoomOut: copy.zoomOut,
-              resetZoom: copy.resetZoom,
-              prev: copy.prevImage,
-              next: copy.nextImage,
-            }}
-          />
+          <div className="bh-merch-stage">
+            <ProductGallery
+              images={images}
+              title={heading}
+              labels={{
+                fullscreen: copy.fullscreen,
+                image: copy.image,
+                close: copy.close,
+                zoomIn: copy.zoomIn,
+                zoomOut: copy.zoomOut,
+                resetZoom: copy.resetZoom,
+                prev: copy.prevImage,
+                next: copy.nextImage,
+              }}
+            />
+          </div>
 
           <div className="bh-merch-info">
             <p className="bh-merch-collection">{product.collectionTitle || copy.defaultCollection}</p>
-            <h1 className="bh-merch-title">{product.title}</h1>
-            <p className="bh-merch-price">
-              <span dir="ltr">{locale === 'fr' ? `${Math.round(price)} DH` : moneyLabel}</span>
-              {compare && compare > price ? <s dir="ltr">{locale === 'fr' ? `${Math.round(compare)} DH` : formatMad(compare, product.currency || 'MAD', locale)}</s> : null}
+            <h1 className="bh-merch-title">{heading}</h1>
+            <p className="bh-merch-price" aria-live="polite">
+              <span key={price} dir="ltr">
+                {formatShopPrice(price, locale)}
+              </span>
+              {compare && compare > price ? <s dir="ltr">{formatShopPrice(compare, locale)}</s> : null}
             </p>
             {product.summary ? <p className="bh-merch-summary">{product.summary}</p> : null}
 
@@ -209,7 +257,7 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
                 <div className="bh-merch-field-head">
                   <p className="bh-merch-label">{attr.name}</p>
                   {attr.kind === 'size' && product.sections?.sizeGuide ? (
-                    <button type="button" className="bh-merch-guide" onClick={() => document.getElementById('bh-merch-size-guide')?.scrollIntoView({ behavior: 'smooth' })}>
+                    <button type="button" className="bh-merch-guide" onClick={() => document.getElementById('bh-merch-size-guide')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
                       {copy.sizeGuideLink}
                     </button>
                   ) : null}
@@ -252,23 +300,28 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
               </div>
             ))}
 
+            <div className="bh-merch-meta-row">
+              <p className="bh-merch-label">{copy.stockLabel}</p>
+              <p className={`bh-merch-stock${inStock ? '' : ' is-out'}`}>
+                <i aria-hidden="true" />
+                {inStock ? copy.inStock : copy.outOfStock}
+              </p>
+            </div>
+
             <div className="bh-merch-field">
               <p className="bh-merch-label">{copy.quantity}</p>
               <div className="bh-merch-qty" role="group" aria-label={copy.quantity}>
                 <button type="button" aria-label={copy.decrease} onClick={() => setQuantity((n) => Math.max(1, n - 1))}>
                   −
                 </button>
-                <span>{quantity}</span>
+                <span key={quantity} className="bh-merch-qty-value">
+                  {quantity}
+                </span>
                 <button type="button" aria-label={copy.increase} onClick={() => setQuantity((n) => Math.min(Math.max(1, maxStock), n + 1))} disabled={!inStock}>
                   +
                 </button>
               </div>
             </div>
-
-            <p className={`bh-merch-stock${inStock ? '' : ' is-out'}`}>
-              {inStock ? copy.inStock.replace('{{n}}', String(maxStock)) : copy.outOfStock}
-              {variant && attributeLabel(variant.attributes) ? ` · ${attributeLabel(variant.attributes)}` : ''}
-            </p>
 
             <div className="bh-merch-sticky">
               <div className="bh-merch-actions">
@@ -282,8 +335,11 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
                 </button>
               </div>
             </div>
+          </div>
 
-            {sections.length ? (
+          {sections.length ? (
+            <div ref={detailsRef} className={`bh-merch-details${detailsOn ? ' is-in' : ''}`}>
+              <h2>{copy.detailsTitle}</h2>
               <div className="bh-merch-sections">
                 {sections.map(([key, value, label]) => (
                   <details key={key} id={key === 'sizeGuide' ? 'bh-merch-size-guide' : undefined} open={key === 'description'}>
@@ -292,31 +348,31 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
                   </details>
                 ))}
               </div>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
+
+          {state.related?.length ? (
+            <section ref={relatedRef} className={`bh-merch-related is-pdp${relatedOn ? ' is-in' : ''}`} aria-labelledby="bh-merch-related-title">
+              <h2 id="bh-merch-related-title">{copy.related}</h2>
+              <div className="bh-merch-related-grid is-compact">
+                {state.related.map((item) => (
+                  <A key={item.id} className="bh-merch-card" href={`/merchandising/${item.slug}`}>
+                    <div className="bh-merch-card-media">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" width="320" height="320" /> : null}</div>
+                    <div className="bh-merch-card-body">
+                      <strong>{displayTitle(item.title)}</strong>
+                      <span dir="ltr">{formatShopPrice(item.price, locale)}</span>
+                    </div>
+                  </A>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
 
         <aside className="bh-merch-banner">
           <h2>{copy.bannerTitle}</h2>
           <p>{product.sections?.solidarity || copy.bannerBody}</p>
         </aside>
-
-        {state.related?.length ? (
-          <section className="bh-merch-related" aria-labelledby="bh-merch-related-title">
-            <h2 id="bh-merch-related-title">{copy.related}</h2>
-            <div className="bh-merch-related-grid">
-              {state.related.map((item) => (
-                <A key={item.id} className="bh-merch-card" href={`/merchandising/${item.slug}`}>
-                  <div className="bh-merch-card-media">{item.cover ? <img src={item.cover} alt="" loading="lazy" /> : null}</div>
-                  <div className="bh-merch-card-body">
-                    <strong>{item.title}</strong>
-                    <span dir="ltr">{locale === 'fr' ? `${Math.round(item.price)} DH` : formatMad(item.price, item.currency || 'MAD', locale)}</span>
-                  </div>
-                </A>
-              ))}
-            </div>
-          </section>
-        ) : null}
       </div>
     </div>
   )

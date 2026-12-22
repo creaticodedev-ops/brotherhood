@@ -65,6 +65,7 @@ export const MerchDesk = ({ intent, can }) => {
   const [editing, setEditing] = useState(null)
   const [order, setOrder] = useState(null)
   const [orderQuery, setOrderQuery] = useState('')
+  const [orderWindow, setOrderWindow] = useState('')
   const [productQuery, setProductQuery] = useState('')
   const [progress, setProgress] = useState(null)
   const [slugOpen, setSlugOpen] = useState(false)
@@ -72,6 +73,13 @@ export const MerchDesk = ({ intent, can }) => {
   const [adjust, setAdjust] = useState({ productId: '', variantId: '', delta: '', note: '' })
   const [collectionForm, setCollectionForm] = useState({ title: '', slug: '', description: '', coverSrc: '', published: false, sort: 0 })
   const [collectionEditing, setCollectionEditing] = useState(false)
+  const filteredProducts = useMemo(() => {
+    const needle = productQuery.trim().toLowerCase()
+    if (!needle) return products || []
+    return (products || []).filter((item) =>
+      [item.title, item.slug, item.category, item.collectionTitle].some((value) => String(value || '').toLowerCase().includes(needle)),
+    )
+  }, [products, productQuery])
 
   const flash = (message) => {
     setNotice(message)
@@ -82,7 +90,7 @@ export const MerchDesk = ({ intent, can }) => {
   const loadProducts = () => adminApi.merchProducts().then((data) => setProducts(data.items || [])).catch(setError)
   const loadCollections = () => adminApi.merchCollections().then((data) => setCollections(data.items || [])).catch(setError)
   const loadInventory = () => adminApi.merchInventory().then((data) => setInventory(data.items || [])).catch(setError)
-  const loadOrders = () => adminApi.merchOrders({ q: orderQuery }).then((data) => setOrders(data.items || [])).catch(setError)
+  const loadOrders = () => adminApi.merchOrders({ q: orderQuery, paymentWindow: orderWindow }).then((data) => setOrders(data.items || [])).catch(setError)
   const loadSettings = () => adminApi.merchSettings().then((data) => setSettings(data.settings)).catch(setError)
 
   useEffect(() => {
@@ -104,7 +112,9 @@ export const MerchDesk = ({ intent, can }) => {
     if (tab === 'inventory') loadInventory()
     if (tab === 'orders') loadOrders()
     if (tab === 'settings') loadSettings()
-  }, [tab])
+    // loadOrders closes over the latest query and payment window
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, orderWindow, orderQuery])
 
   if (!tabs.length) return <DeskShell title={copy.title} lead={copy.noAccess} />
 
@@ -149,18 +159,10 @@ export const MerchDesk = ({ intent, can }) => {
     const phone = String(item.customer?.phone || '').replace(/\D/g, '')
     const lines = (item.lines || []).map((line) => `• ${line.title} ×${line.quantity}`).join('\n')
     const message = encodeURIComponent(
-      `Brotherhood — ${item.reference}\n${item.customer?.firstName || ''} ${item.customer?.lastName || ''}\n${copy.statuses[item.status] || item.status}\n${lines}\nTotal: ${money(item.total, item.currency)}`,
+      `Brotherhood — ${item.reference}\n${item.customer?.firstName || ''} ${item.customer?.lastName || ''}\n${item.customer?.phone || ''}\n${copy.statuses[item.status] || item.status}\n${item.plannedPaymentDate ? `${copy.plannedPayment}: ${item.plannedPaymentDate}\n` : ''}${lines}\nTotal: ${money(item.total, item.currency)}`,
     )
     window.open(`https://wa.me/${phone}?text=${message}`, '_blank', 'noopener,noreferrer')
   }
-
-  const filteredProducts = useMemo(() => {
-    const needle = productQuery.trim().toLowerCase()
-    if (!needle) return products || []
-    return (products || []).filter((item) =>
-      [item.title, item.slug, item.category, item.collectionTitle].some((value) => String(value || '').toLowerCase().includes(needle)),
-    )
-  }, [products, productQuery])
 
   const kindOptions = Object.entries(copy.kinds).map(([value, label]) => ({ value, label }))
   const collectionOptions = (collections || []).map((item) => ({ value: item.id, label: item.title }))
@@ -799,6 +801,23 @@ export const MerchDesk = ({ intent, can }) => {
                 {copy.searchOrders}
               </button>
             </div>
+            <div className="desk-panel-toolbar" role="group" aria-label={copy.unpaidOnly}>
+              {[
+                ['', copy.paymentAll],
+                ['today', copy.paymentToday],
+                ['upcoming', copy.paymentUpcoming],
+                ['overdue', copy.paymentOverdue],
+              ].map(([value, label]) => (
+                <button
+                  key={value || 'all'}
+                  type="button"
+                  className={`btn btn-sm ${orderWindow === value ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => setOrderWindow(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             {!orders ? (
               <LoadingState label={copy.loading} rows={5} />
             ) : orders.length ? (
@@ -812,9 +831,19 @@ export const MerchDesk = ({ intent, can }) => {
                     >
                       <strong dir="ltr">{item.reference}</strong>
                       <span>
-                        {item.customer?.firstName} {item.customer?.lastName} · {copy.statuses[item.status] || item.status}
+                        {item.customer?.firstName} {item.customer?.lastName} · {item.customer?.phone}
                         {item.total != null ? ` · ${money(item.total, item.currency)}` : ''}
                       </span>
+                      <span>
+                        {copy.statuses[item.status] || item.status} · {copy.payments[item.paymentStatus] || item.paymentStatus}
+                        {item.plannedPaymentDate ? ` · ${item.plannedPaymentDate}` : ''}
+                        {item.createdAt ? ` · ${new Date(item.createdAt).toLocaleDateString(locale === 'ar' ? 'ar-MA' : locale === 'en' ? 'en-GB' : 'fr-FR')}` : ''}
+                      </span>
+                      {(item.lines || []).length ? (
+                        <span>
+                          {item.lines.map((line) => `${line.title} ×${line.quantity}${line.attributes && Object.keys(line.attributes).length ? ` · ${Object.values(line.attributes).map((value) => String(value).toUpperCase()).join(' · ')}` : ''}`).join(' · ')}
+                        </span>
+                      ) : null}
                     </button>
                   </li>
                 ))}
@@ -834,12 +863,24 @@ export const MerchDesk = ({ intent, can }) => {
                   </button>
                 </div>
                 <p>
-                  {order.customer?.firstName} {order.customer?.lastName} · {order.customer?.phone} · {order.customer?.city}
+                  {order.customer?.firstName} {order.customer?.lastName} · {order.customer?.phone}
+                  {order.customer?.city ? ` · ${order.customer.city}` : ''}
+                </p>
+                <p>
+                  {copy.createdAt}: {order.createdAt ? new Date(order.createdAt).toLocaleString(locale === 'ar' ? 'ar-MA' : locale === 'en' ? 'en-GB' : 'fr-FR') : '—'}
+                  {order.plannedPaymentDate ? ` · ${copy.plannedPayment}: ${order.plannedPaymentDate}` : ''}
+                </p>
+                <p>
+                  {copy.status}: {copy.statuses[order.status] || order.status} · {copy.payment}: {copy.payments[order.paymentStatus] || order.paymentStatus}
+                  {order.total != null ? ` · ${money(order.total, order.currency)}` : ''}
                 </p>
                 <ul className="adm-plain-list">
                   {(order.lines || []).map((line) => (
                     <li key={`${line.variantId}-${line.sku}`}>
-                      {line.title} ×{line.quantity} · {money(line.lineTotal, order.currency)}
+                      {line.title} ×{line.quantity}
+                      {line.attributes && Object.keys(line.attributes).length ? ` · ${Object.values(line.attributes).map((value) => String(value).toUpperCase()).join(' · ')}` : ''}
+                      {' · '}
+                      {money(line.lineTotal, order.currency)}
                     </li>
                   ))}
                 </ul>

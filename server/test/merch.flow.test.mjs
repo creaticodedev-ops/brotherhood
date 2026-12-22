@@ -8,6 +8,7 @@ import { MerchSettings } from '../models/MerchSettings.js'
 import { createMerchOrder, updateOrderStatus } from '../services/merchOrders.js'
 import { availableStock } from '../models/MerchProduct.js'
 import { reserveStock } from '../services/merchStock.js'
+import { shopTodayYmd } from '../services/merchDisplay.js'
 
 /** Prefer an explicit isolated test URI, otherwise local Mongo only — never Atlas/production. */
 const isolatedUri = () => {
@@ -98,9 +99,7 @@ test('merch journey + concurrent stock use isolated local Mongo only', async (t)
       firstName: 'Test',
       lastName: 'Buyer',
       phone: '+212612345678',
-      city: 'Safi',
-      deliveryMethod: 'pickup',
-      paymentMethod: 'cod',
+      plannedPaymentDate: shopTodayYmd(),
       idempotencyKey: `${PREFIX}-order-1`,
       items: [{ productId: String(product._id), variantId: 'noir-l', quantity: 1 }],
     })
@@ -108,6 +107,9 @@ test('merch journey + concurrent stock use isolated local Mongo only', async (t)
     assert.equal(reused, false)
     assert.match(order.reference, /^BH-/)
     assert.equal(order.total, 249)
+    assert.equal(order.deliveryFee, 0)
+    assert.equal(order.plannedPaymentDate, shopTodayYmd())
+    assert.equal(order.paymentStatus, 'pending')
     assert.equal(order.lines[0].unitPrice, 249)
 
     const afterReserve = await MerchProduct.findById(product._id)
@@ -120,26 +122,19 @@ test('merch journey + concurrent stock use isolated local Mongo only', async (t)
       firstName: 'Test',
       lastName: 'Buyer',
       phone: '+212612345678',
-      city: 'Safi',
-      deliveryMethod: 'pickup',
-      paymentMethod: 'cod',
+      plannedPaymentDate: shopTodayYmd(),
       idempotencyKey: `${PREFIX}-order-1`,
       items: [{ productId: String(product._id), variantId: 'noir-l', quantity: 1 }],
     })
     assert.equal(reusedAgain, true)
     assert.equal(String(again._id), String(order._id))
 
-    await Promise.all([
+    const racedReserve = await Promise.allSettled([
       reserveStock([{ productId: product._id, variantId: 'noir-l', quantity: 1 }], { actor: 'race-a' }),
-      reserveStock([{ productId: product._id, variantId: 'noir-l', quantity: 1 }], { actor: 'race-b' }).then(
-        () => {
-          throw new Error('second reserve should fail')
-        },
-        (error) => {
-          assert.equal(error.status, 409)
-        },
-      ),
+      reserveStock([{ productId: product._id, variantId: 'noir-l', quantity: 1 }], { actor: 'race-b' }),
     ])
+    assert.equal(racedReserve.filter((item) => item.status === 'fulfilled').length, 1)
+    assert.equal(racedReserve.find((item) => item.status === 'rejected')?.reason?.status, 409)
 
     const raced = await MerchProduct.findById(product._id)
     const racedVariant = raced.variants.find((item) => item.id === 'noir-l')
@@ -183,9 +178,7 @@ test('server rejects client-supplied totals and unpublished products', async (t)
           firstName: 'Hack',
           lastName: 'Attempt',
           phone: '+212612345678',
-          city: 'Safi',
-          deliveryMethod: 'pickup',
-          paymentMethod: 'cod',
+          plannedPaymentDate: shopTodayYmd(),
           items: [{ productId: String(product._id), variantId: 'default', quantity: 1, unitPrice: 1 }],
         }),
       (error) => error.status === 409,

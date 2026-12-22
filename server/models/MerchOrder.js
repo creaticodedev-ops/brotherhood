@@ -39,11 +39,12 @@ const merchOrderSchema = new mongoose.Schema(
       firstName: { type: String, required: true, maxlength: 80 },
       lastName: { type: String, required: true, maxlength: 80 },
       phone: { type: String, required: true, maxlength: 40 },
-      city: { type: String, required: true, maxlength: 80 },
+      city: { type: String, default: '', maxlength: 80 },
       address: { type: String, default: '', maxlength: 300 },
       notes: { type: String, default: '', maxlength: 1000 },
     },
-    deliveryMethod: { type: String, required: true, maxlength: 40 },
+    plannedPaymentDate: { type: String, default: '', maxlength: 10, index: true },
+    deliveryMethod: { type: String, default: 'none', maxlength: 40 },
     deliveryLabel: { type: String, default: '', maxlength: 120 },
     deliveryFee: { type: Number, default: 0, min: 0 },
     lines: { type: [lineSchema], default: [] },
@@ -78,6 +79,7 @@ export const toOrder = (doc, { publicView = false } = {}) => {
     status: doc.status,
     paymentStatus: doc.paymentStatus,
     paymentMethod: doc.paymentMethod,
+    plannedPaymentDate: doc.plannedPaymentDate || '',
     deliveryMethod: doc.deliveryMethod,
     deliveryLabel: doc.deliveryLabel || '',
     deliveryFee: doc.deliveryFee || 0,
@@ -105,8 +107,9 @@ export const toOrder = (doc, { publicView = false } = {}) => {
       customer: {
         firstName: doc.customer.firstName,
         lastName: doc.customer.lastName,
-        city: doc.customer.city,
+        city: doc.customer.city || '',
       },
+      plannedPaymentDate: doc.plannedPaymentDate || '',
     }
   }
   return {
