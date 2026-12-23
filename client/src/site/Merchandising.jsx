@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { loadMerchCatalog } from './merchApi'
 import { cartCount, useMerchCart } from './merchCart'
 import { categoryLabel, displayTitle, formatShopPrice } from './merchDisplay'
+import { MERCH_WIDTHS } from './merchImage.js'
+import { MerchImage } from './MerchPicture.jsx'
 import { MerchCartDrawer } from './MerchCartDrawer'
 import { MerchSelect } from './MerchSelect'
 import { ProductPage } from './ProductPage'
@@ -178,19 +180,20 @@ const Catalog = ({ onSettings }) => {
   )
 }
 
-const MerchShot = ({ src }) => {
+const MerchShot = ({ src, priority = false, sizes = '(max-width: 560px) 100vw, 360px' }) => {
   const [ready, setReady] = useState(false)
   return (
     <span className={`bh-merch-shot${ready || !src ? ' is-ready' : ''}`}>
       {src ? (
-        <img
+        <MerchImage
           src={src}
           alt=""
-          loading="lazy"
-          decoding="async"
-          ref={(node) => {
-            if (node?.complete) setReady(true)
-          }}
+          widths={MERCH_WIDTHS.card}
+          sizes={sizes}
+          width={800}
+          height={1000}
+          priority={priority}
+          lazy={!priority}
           onLoad={() => setReady(true)}
         />
       ) : null}
@@ -208,7 +211,7 @@ const priceLine = (item, locale) => (
 const FeaturedSpotlight = ({ item, locale, copy }) => (
   <A className="bh-merch-spotlight" href={`/merchandising/${item.slug}`}>
     <div className="bh-merch-spotlight-media">
-      <MerchShot src={item.cover} />
+      <MerchShot src={item.cover} priority sizes="(max-width: 980px) 100vw, 560px" />
     </div>
     <div className="bh-merch-spotlight-copy">
       <p className="bh-merch-collection">{item.collectionTitle || categoryLabel(item.category, locale) || copy.defaultCollection}</p>
@@ -226,7 +229,7 @@ const FeaturedSpotlight = ({ item, locale, copy }) => (
 const ProductCard = ({ item, locale, copy, featured = false, index = 0 }) => (
   <A className={`bh-merch-card${featured ? ' is-featured' : ''}`} href={`/merchandising/${item.slug}`} style={{ '--i': index }}>
     <div className="bh-merch-card-media">
-      <MerchShot src={item.cover} />
+      <MerchShot src={item.cover} priority={index === 0 && !featured} />
       <span className={`bh-merch-badge${item.inStock ? '' : ' is-out'}`}>{item.inStock ? copy.inStock : copy.outOnly}</span>
     </div>
     <div className="bh-merch-card-body">

@@ -420,7 +420,7 @@ html[lang='ar'] :is(.kicker, .tag) {
 .page-loading {
   display: grid;
   place-items: center;
-  min-height: 60vh;
+  min-height: 100svh;
 }
 
 .app-boot {

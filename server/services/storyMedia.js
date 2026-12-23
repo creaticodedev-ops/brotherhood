@@ -6,6 +6,7 @@ import { SponsorshipProject } from '../models/SponsorshipProject.js'
 import { SponsorshipSettings } from '../models/SponsorshipSettings.js'
 import { Story } from '../models/Story.js'
 import { STORY_IMAGE_LIMIT, STORY_IMAGE_TYPES, StoryImage } from '../models/StoryImage.js'
+import { dropUploadVariants, prepareUploadVariants } from './imageOptimize.js'
 
 export const UPLOAD_PREFIX = '/api/media/'
 const UPLOAD_SRC = /^\/api\/media\/([a-f0-9]{24})$/
@@ -30,6 +31,7 @@ export const imageSignatureOk = (type, buffer) => {
 export const storeStoryImage = async (type, buffer, actor) => {
   if (!STORY_IMAGE_TYPES.includes(type) || !imageSignatureOk(type, buffer)) return null
   const doc = await StoryImage.create({ contentType: type, data: buffer, bytes: buffer.length, uploadedBy: actor?.name || '' })
+  prepareUploadVariants(doc._id).catch((error) => console.error('[media] Variant preparation skipped:', error.message))
   return { src: `${UPLOAD_PREFIX}${doc._id}`, bytes: doc.bytes }
 }
 
@@ -62,6 +64,7 @@ export const releaseUploads = async (ids, exceptStoryId) => {
     if (!mongoose.isValidObjectId(id)) continue
     if (await referencedElsewhere(id, exceptStoryId)) continue
     const result = await StoryImage.deleteOne({ _id: id })
+    if (result.deletedCount) await dropUploadVariants([id])
     removed += result.deletedCount
   }
   return removed

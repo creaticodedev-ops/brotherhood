@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { MERCH_WIDTHS, merchOriginalUrl } from './merchImage.js'
+import { MerchImage } from './MerchPicture.jsx'
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -7,12 +9,15 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+const isRtl = () => typeof document !== 'undefined' && document.documentElement.dir === 'rtl'
+
 export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
   const [active, setActive] = useState(0)
   const [open, setOpen] = useState(false)
   const [scale, setScale] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [ready, setReady] = useState(() => new Set())
+  const [seen, setSeen] = useState(() => new Set([0, 1]))
   const trackRef = useRef(null)
   const thumbsRef = useRef(null)
   const slideRefs = useRef([])
@@ -42,10 +47,21 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
     setScale(1)
     setOffset({ x: 0, y: 0 })
     setReady(new Set())
+    setSeen(new Set([0, 1]))
     setOpen(false)
     const track = trackRef.current
     if (track) track.scrollTo({ left: 0, behavior: 'auto' })
   }, [imageKey])
+
+  useEffect(() => {
+    setSeen((prev) => {
+      const next = new Set(prev)
+      next.add(active)
+      next.add((active + 1) % Math.max(1, count))
+      next.add((active - 1 + count) % Math.max(1, count))
+      return next
+    })
+  }, [active, count])
 
   useEffect(() => {
     const track = trackRef.current
@@ -79,22 +95,28 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
   }, [active, current?.src])
 
   useEffect(() => {
-    if (!open) return undefined
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     const onKey = (event) => {
-      if (event.key === 'Escape') setOpen(false)
-      if (event.key === 'ArrowRight') goRef.current(1)
-      if (event.key === 'ArrowLeft') goRef.current(-1)
+      const tag = event.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable) return
+      if (event.key === 'Escape' && open) setOpen(false)
+      if (event.key === 'ArrowRight') goRef.current(isRtl() ? -1 : 1)
+      if (event.key === 'ArrowLeft') goRef.current(isRtl() ? 1 : -1)
+      if (!open) return
       if (event.key === '+' || event.key === '=') setScale((value) => clamp(value + 0.25, 1, 4))
       if (event.key === '-') setScale((value) => clamp(value - 0.25, 1, 4))
     }
     document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, count])
+
+  useEffect(() => {
+    if (!open) return undefined
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = previous
-      document.removeEventListener('keydown', onKey)
     }
-  }, [open, count])
+  }, [open])
 
   useEffect(() => {
     if (scale !== 1) return
@@ -204,7 +226,7 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
     const swiped = !state.pinched && view.current.scale <= 1.02 && Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)
     state.dragging = false
     state.pinched = false
-    if (swiped) go(dx < 0 ? 1 : -1)
+    if (swiped) go((isRtl() ? dx > 0 : dx < 0) ? 1 : -1)
     else if (view.current.scale <= 1.02) {
       setScale(1)
       setOffset({ x: 0, y: 0 })
@@ -242,39 +264,35 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
           }}
         >
           {images.length ? (
-            images.map((image, index) => {
-              const near = Math.abs(index - active) <= 1 || index === 0
-              return (
-                <button
-                  key={`${image.src}-${index}`}
-                  type="button"
-                  className="bh-merch-slide"
-                  data-index={index}
-                  ref={(node) => {
-                    slideRefs.current[index] = node
-                  }}
-                  onClick={() => openAt(index)}
-                  aria-label={`${labels.image || 'Image'} ${index + 1}`}
-                >
-                  {near ? (
-                    <img
-                      src={image.src}
-                      alt={image.alt || title}
-                      width="960"
-                      height="1200"
-                      sizes="(max-width: 919px) 100vw, 52vw"
-                      fetchPriority={index === 0 ? 'high' : 'low'}
-                      loading={index === 0 ? 'eager' : 'lazy'}
-                      decoding="async"
-                      draggable={false}
-                      onLoad={() => markReady(image.src)}
-                    />
-                  ) : (
-                    <span className="bh-merch-shot-empty" aria-hidden="true" />
-                  )}
-                </button>
-              )
-            })
+            images.map((image, index) => (
+              <button
+                key={`${image.src}-${index}`}
+                type="button"
+                className="bh-merch-slide"
+                data-index={index}
+                ref={(node) => {
+                  slideRefs.current[index] = node
+                }}
+                onClick={() => openAt(index)}
+                aria-label={`${labels.image || 'Image'} ${index + 1}`}
+              >
+                {seen.has(index) || index === 0 ? (
+                  <MerchImage
+                    src={image.src}
+                    alt={image.alt || title}
+                    widths={MERCH_WIDTHS.gallery}
+                    sizes="(max-width: 919px) 100vw, 52vw"
+                    width={960}
+                    height={1200}
+                    priority={index === 0}
+                    lazy={index !== 0}
+                    onLoad={() => markReady(image.src)}
+                  />
+                ) : (
+                  <span className="bh-merch-shot-empty" aria-hidden="true" />
+                )}
+              </button>
+            ))
           ) : (
             <div className="bh-merch-shot-empty" aria-hidden="true" />
           )}
@@ -286,6 +304,32 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
                 {active + 1}/{count}
               </span>
             </p>
+            {count > 1 ? (
+              <>
+                <button
+                  type="button"
+                  className="bh-merch-nav is-prev"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    go(-1)
+                  }}
+                  aria-label={labels.prev || 'Previous'}
+                >
+                  <span className="bh-merch-nav-icon" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="bh-merch-nav is-next"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    go(1)
+                  }}
+                  aria-label={labels.next || 'Next'}
+                >
+                  <span className="bh-merch-nav-icon" aria-hidden="true" />
+                </button>
+              </>
+            ) : null}
             <button type="button" className="bh-merch-fs" onClick={() => openAt(active)} aria-label={labels.fullscreen || 'Fullscreen'}>
               <span aria-hidden="true">⛶</span>
             </button>
@@ -306,7 +350,7 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
               aria-label={`${labels.image || 'Image'} ${index + 1}`}
               aria-current={index === active ? 'true' : undefined}
             >
-              <img src={image.src} alt="" loading="lazy" decoding="async" width="96" height="120" />
+              <MerchImage src={image.src} alt="" widths={MERCH_WIDTHS.thumb} sizes="64px" width={96} height={120} lazy />
             </button>
           ))}
         </div>
@@ -334,12 +378,16 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
                   </button>
                 </div>
               </div>
-              <button type="button" className="bh-merch-lightbox-nav is-prev" onClick={() => go(-1)} aria-label={labels.prev || 'Previous'} disabled={count < 2}>
-                ‹
-              </button>
-              <button type="button" className="bh-merch-lightbox-nav is-next" onClick={() => go(1)} aria-label={labels.next || 'Next'} disabled={count < 2}>
-                ›
-              </button>
+              {count > 1 ? (
+                <>
+                  <button type="button" className="bh-merch-lightbox-nav is-prev" onClick={() => go(-1)} aria-label={labels.prev || 'Previous'}>
+                    <span className="bh-merch-nav-icon" aria-hidden="true" />
+                  </button>
+                  <button type="button" className="bh-merch-lightbox-nav is-next" onClick={() => go(1)} aria-label={labels.next || 'Next'}>
+                    <span className="bh-merch-nav-icon" aria-hidden="true" />
+                  </button>
+                </>
+              ) : null}
               <div
                 className={`bh-merch-lightbox-stage${scale > 1 ? ' is-zoomed' : ''}`}
                 onWheel={onWheel}
@@ -350,7 +398,7 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
                 onDoubleClick={() => setScale((value) => (value > 1 ? 1 : 2.2))}
               >
                 <img
-                  src={current.src}
+                  src={merchOriginalUrl(current.src)}
                   alt={current.alt || title}
                   draggable={false}
                   style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }}

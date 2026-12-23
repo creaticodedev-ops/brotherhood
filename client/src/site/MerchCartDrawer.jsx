@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { submitMerchOrder } from './merchApi'
 import { cartCount, cartSubtotal, clearCart, removeFromCart, setCartQuantity, useMerchCart } from './merchCart'
 import { formatShopPrice, isMoroccanPhone, isPlannedDate, toMoroccanE164, variantCaption } from './merchDisplay'
+import { MERCH_WIDTHS } from './merchImage.js'
+import { MerchImage } from './MerchPicture.jsx'
 import { MerchDateField } from './MerchDateField'
 import { A, useCopy } from './ui'
 
@@ -180,7 +182,7 @@ export const MerchCartDrawer = ({ open, onClose, settings }) => {
                 <div className={step === 'checkout' ? 'bh-merch-checkout-summary' : undefined}>
                   {lines.map((item) => (
                     <article key={`${item.productId}-${item.variantId}`} className="bh-merch-line">
-                      {item.image ? <img src={item.image} alt="" loading="lazy" decoding="async" width="72" height="72" /> : <div />}
+                      {item.image ? <MerchImage src={item.image} alt="" widths={MERCH_WIDTHS.thumb} sizes="72px" width={72} height={72} lazy /> : <div />}
                       <div className="bh-merch-line-meta">
                         <strong>{item.title}</strong>
                         {variantCaption(item.attributes) ? <small>{variantCaption(item.attributes)}</small> : null}

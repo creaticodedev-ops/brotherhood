@@ -3,6 +3,8 @@ import { publicUrl } from '../config/site'
 import { loadMerchProduct } from './merchApi'
 import { addToCart, cartCount, useMerchCart } from './merchCart'
 import { displayTitle, formatShopPrice, presentProduct } from './merchDisplay'
+import { MERCH_WIDTHS, merchImageUrl } from './merchImage.js'
+import { MerchImage } from './MerchPicture.jsx'
 import { ProductGallery } from './ProductGallery'
 import { A, useCopy, usePageMeta } from './ui'
 
@@ -116,6 +118,19 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
   )
 
   useEffect(() => {
+    const src = images[0]?.src
+    if (!src) return undefined
+    const link = document.createElement('link')
+    link.rel = 'preload'
+    link.as = 'image'
+    link.type = 'image/avif'
+    link.setAttribute('imagesrcset', [480, 800, 1200].map((width) => `${merchImageUrl(src, width, 'avif')} ${width}w`).join(', '))
+    link.setAttribute('imagesizes', '(max-width: 919px) 100vw, 52vw')
+    document.head.appendChild(link)
+    return () => link.remove()
+  }, [images])
+
+  useEffect(() => {
     if (!product) return undefined
     const script = document.createElement('script')
     script.type = 'application/ld+json'
@@ -184,14 +199,16 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
 
   if (state.loading) {
     return (
-      <div className="container bh-merch-top">
-        <div className="bh-merch-skel is-pdp" aria-busy="true" aria-live="polite">
-          <i className="is-media" />
-          <div>
-            <i />
-            <i />
-            <i />
-            <i />
+      <div className="bh-merch-top bh-merch-pdp">
+        <div className="container">
+          <div className="bh-merch-skel is-pdp" aria-busy="true" aria-live="polite">
+            <i className="is-media" />
+            <div>
+              <i />
+              <i />
+              <i />
+              <i />
+            </div>
           </div>
         </div>
       </div>
@@ -390,7 +407,7 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
               <div className="bh-merch-related-grid is-compact">
                 {state.related.map((item) => (
                   <A key={item.id} className="bh-merch-card" href={`/merchandising/${item.slug}`}>
-                    <div className="bh-merch-card-media">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" width="320" height="320" /> : null}</div>
+                    <div className="bh-merch-card-media">{item.cover ? <MerchImage src={item.cover} alt="" widths={MERCH_WIDTHS.thumb} sizes="88px" width={176} height={176} lazy /> : null}</div>
                     <div className="bh-merch-card-body">
                       <strong>{displayTitle(item.title)}</strong>
                       <span dir="ltr">{formatShopPrice(item.price, locale)}</span>
