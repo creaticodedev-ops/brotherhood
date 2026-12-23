@@ -2,35 +2,81 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
   const [active, setActive] = useState(0)
   const [open, setOpen] = useState(false)
   const [scale, setScale] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
-  const [ready, setReady] = useState(false)
-  const [fadeFrom, setFadeFrom] = useState(null)
-  const drag = useRef(null)
-  const touch = useRef({ x: 0 })
-  const stageRef = useRef(null)
-  const currentRef = useRef(null)
-  const reduced = useRef(false)
+  const [ready, setReady] = useState(() => new Set())
+  const trackRef = useRef(null)
+  const thumbsRef = useRef(null)
+  const slideRefs = useRef([])
+  const ignoreClick = useRef(false)
+  const goRef = useRef(() => {})
+  const view = useRef({ scale: 1, offset: { x: 0, y: 0 } })
+  const gesture = useRef({
+    pointers: new Map(),
+    startDist: 0,
+    startScale: 1,
+    startOffset: { x: 0, y: 0 },
+    startMid: { x: 0, y: 0 },
+    swipeX: 0,
+    swipeY: 0,
+    dragging: false,
+    pinched: false,
+  })
 
   const count = images.length
   const current = images[active] || null
   const imageKey = images.map((image) => image?.src || '').join('|')
 
-  useEffect(() => {
-    reduced.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  }, [])
+  view.current = { scale, offset }
 
   useEffect(() => {
     setActive(0)
     setScale(1)
     setOffset({ x: 0, y: 0 })
-    setReady(false)
-    setFadeFrom(null)
+    setReady(new Set())
+    setOpen(false)
+    const track = trackRef.current
+    if (track) track.scrollTo({ left: 0, behavior: 'auto' })
   }, [imageKey])
+
+  useEffect(() => {
+    const track = trackRef.current
+    if (!track || !count) return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.55)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
+        if (!visible) return
+        const index = Number(visible.target.getAttribute('data-index'))
+        if (Number.isFinite(index)) setActive(index)
+      },
+      { root: track, threshold: [0.55, 0.75] },
+    )
+    slideRefs.current.forEach((node) => node && observer.observe(node))
+    return () => observer.disconnect()
+  }, [count, imageKey])
+
+  useEffect(() => {
+    const rail = thumbsRef.current
+    const thumb = rail?.querySelector(`[data-thumb="${active}"]`)
+    if (!rail || !thumb) return
+    const left = thumb.offsetLeft - (rail.clientWidth - thumb.clientWidth) / 2
+    rail.scrollTo({ left, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+  }, [active])
+
+  useEffect(() => {
+    const node = trackRef.current?.querySelector(`.bh-merch-slide[data-index="${active}"] img`)
+    if (node?.complete) markReady(current?.src)
+  }, [active, current?.src])
 
   useEffect(() => {
     if (!open) return undefined
@@ -38,8 +84,8 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
     document.body.style.overflow = 'hidden'
     const onKey = (event) => {
       if (event.key === 'Escape') setOpen(false)
-      if (event.key === 'ArrowRight') setActive((index) => (index + 1) % Math.max(1, count))
-      if (event.key === 'ArrowLeft') setActive((index) => (index - 1 + count) % Math.max(1, count))
+      if (event.key === 'ArrowRight') goRef.current(1)
+      if (event.key === 'ArrowLeft') goRef.current(-1)
       if (event.key === '+' || event.key === '=') setScale((value) => clamp(value + 0.25, 1, 4))
       if (event.key === '-') setScale((value) => clamp(value - 0.25, 1, 4))
     }
@@ -55,115 +101,212 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
     setOffset((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }))
   }, [scale, active])
 
-  useEffect(() => {
-    if (currentRef.current?.complete) {
-      setReady(true)
-      setFadeFrom(null)
-    }
-  }, [current?.src])
-
-  useEffect(() => {
-    const next = images[(active + 1) % Math.max(1, count)]
-    if (!next?.src) return undefined
-    const img = new Image()
-    img.decoding = 'async'
-    img.src = next.src
-    return undefined
-  }, [active, count, images])
-
-  const go = (delta) => {
-    setActive((index) => {
-      const next = (index + delta + count) % Math.max(1, count)
-      if (!reduced.current) setFadeFrom(images[index] || null)
+  const markReady = (src) => {
+    if (!src) return
+    setReady((prev) => {
+      if (prev.has(src)) return prev
+      const next = new Set(prev)
+      next.add(src)
       return next
     })
   }
 
-  const select = (index) => {
-    if (index === active) return
-    if (!reduced.current) setFadeFrom(images[active] || null)
+  const scrollToIndex = (index, instant = false) => {
+    const track = trackRef.current
+    const slide = slideRefs.current[index]
+    if (!track || !slide) return
+    const reduced = instant || prefersReducedMotion()
+    const rtl = getComputedStyle(track).direction === 'rtl'
+    const left = rtl ? slide.offsetLeft - track.clientWidth + slide.clientWidth : slide.offsetLeft
+    track.scrollTo({ left: rtl ? -Math.abs(left) : left, behavior: reduced ? 'auto' : 'smooth' })
     setActive(index)
   }
 
-  const onPointerDown = (event) => {
-    if (scale <= 1) return
-    drag.current = { x: event.clientX - offset.x, y: event.clientY - offset.y, pointerId: event.pointerId }
+  const go = (delta) => {
+    if (count < 2) return
+    const next = (active + delta + count) % count
+    setScale(1)
+    setOffset({ x: 0, y: 0 })
+    scrollToIndex(next)
+  }
+  goRef.current = go
+
+  const select = (index) => {
+    if (index === active) return
+    setScale(1)
+    setOffset({ x: 0, y: 0 })
+    scrollToIndex(index)
+  }
+
+  const openAt = (index) => {
+    if (ignoreClick.current) {
+      ignoreClick.current = false
+      return
+    }
+    setActive(index)
+    setScale(1)
+    setOffset({ x: 0, y: 0 })
+    setOpen(true)
+  }
+
+  const onLightboxPointerDown = (event) => {
+    const state = gesture.current
     event.currentTarget.setPointerCapture?.(event.pointerId)
+    state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    state.pinched = false
+    if (state.pointers.size === 2) {
+      const [a, b] = [...state.pointers.values()]
+      state.startDist = distance(a, b) || 1
+      state.startScale = view.current.scale
+      state.startOffset = { ...view.current.offset }
+      state.startMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      state.dragging = false
+      return
+    }
+    state.swipeX = event.clientX
+    state.swipeY = event.clientY
+    state.startOffset = { ...view.current.offset }
+    state.dragging = view.current.scale > 1
   }
 
-  const onPointerMove = (event) => {
-    if (!drag.current || drag.current.pointerId !== event.pointerId) return
-    setOffset({ x: event.clientX - drag.current.x, y: event.clientY - drag.current.y })
+  const onLightboxPointerMove = (event) => {
+    const state = gesture.current
+    if (!state.pointers.has(event.pointerId)) return
+    state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (state.pointers.size === 2) {
+      const [a, b] = [...state.pointers.values()]
+      const next = clamp(state.startScale * (distance(a, b) / (state.startDist || 1)), 1, 4)
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      state.pinched = true
+      setScale(next)
+      setOffset({
+        x: state.startOffset.x + (mid.x - state.startMid.x),
+        y: state.startOffset.y + (mid.y - state.startMid.y),
+      })
+      return
+    }
+    if (!state.dragging) return
+    setOffset({
+      x: state.startOffset.x + (event.clientX - state.swipeX),
+      y: state.startOffset.y + (event.clientY - state.swipeY),
+    })
   }
 
-  const onPointerUp = () => {
-    drag.current = null
+  const onLightboxPointerUp = (event) => {
+    const state = gesture.current
+    const startX = state.swipeX
+    const startY = state.swipeY
+    state.pointers.delete(event.pointerId)
+    if (state.pointers.size < 2) state.startDist = 0
+    if (state.pointers.size) return
+    const dx = event.clientX - startX
+    const dy = event.clientY - startY
+    const swiped = !state.pinched && view.current.scale <= 1.02 && Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)
+    state.dragging = false
+    state.pinched = false
+    if (swiped) go(dx < 0 ? 1 : -1)
+    else if (view.current.scale <= 1.02) {
+      setScale(1)
+      setOffset({ x: 0, y: 0 })
+    }
   }
 
   const onWheel = (event) => {
     if (!open) return
     event.preventDefault()
-    const next = clamp(scale + (event.deltaY < 0 ? 0.15 : -0.15), 1, 4)
-    setScale(next)
+    setScale((value) => clamp(value + (event.deltaY < 0 ? 0.15 : -0.15), 1, 4))
+  }
+
+  const onTrackPointerDown = (event) => {
+    ignoreClick.current = false
+    gesture.current.swipeX = event.clientX
+    gesture.current.swipeY = event.clientY
+  }
+
+  const onTrackPointerUp = (event) => {
+    const dx = Math.abs(event.clientX - gesture.current.swipeX)
+    const dy = Math.abs(event.clientY - gesture.current.swipeY)
+    if (dx > 8 || dy > 8) ignoreClick.current = true
   }
 
   return (
-    <div className={`bh-merch-gallery${ready ? ' is-ready' : ''}`}>
-      <div
-        className="bh-merch-main-shot"
-        ref={stageRef}
-        onTouchStart={(event) => {
-          touch.current.x = event.changedTouches[0]?.clientX || 0
-        }}
-        onTouchEnd={(event) => {
-          const x = event.changedTouches[0]?.clientX || 0
-          const delta = x - touch.current.x
-          if (Math.abs(delta) < 40) return
-          go(delta < 0 ? 1 : -1)
-        }}
-      >
-        {fadeFrom ? (
-          <img className="bh-merch-shot-prev" src={fadeFrom.src} alt="" aria-hidden="true" />
-        ) : null}
-        {current ? (
-          <img
-            key={current.src}
-            className="bh-merch-shot-current"
-            src={current.src}
-            alt={current.alt || title}
-            width="960"
-            height="1200"
-            fetchPriority="high"
-            decoding="async"
-            ref={currentRef}
-            onLoad={() => {
-              setReady(true)
-              window.setTimeout(() => setFadeFrom(null), reduced.current ? 0 : 280)
-            }}
-            onClick={() => setOpen(true)}
-          />
-        ) : (
-          <div className="bh-merch-shot-empty" aria-hidden="true" />
-        )}
+    <div className={`bh-merch-gallery${ready.has(current?.src) ? ' is-ready' : ''}`}>
+      <div className="bh-merch-main-shot">
+        <div
+          className="bh-merch-track"
+          ref={trackRef}
+          onPointerDown={onTrackPointerDown}
+          onPointerUp={onTrackPointerUp}
+          onPointerCancel={() => {
+            ignoreClick.current = true
+          }}
+        >
+          {images.length ? (
+            images.map((image, index) => {
+              const near = Math.abs(index - active) <= 1 || index === 0
+              return (
+                <button
+                  key={`${image.src}-${index}`}
+                  type="button"
+                  className="bh-merch-slide"
+                  data-index={index}
+                  ref={(node) => {
+                    slideRefs.current[index] = node
+                  }}
+                  onClick={() => openAt(index)}
+                  aria-label={`${labels.image || 'Image'} ${index + 1}`}
+                >
+                  {near ? (
+                    <img
+                      src={image.src}
+                      alt={image.alt || title}
+                      width="960"
+                      height="1200"
+                      sizes="(max-width: 919px) 100vw, 52vw"
+                      fetchPriority={index === 0 ? 'high' : 'low'}
+                      loading={index === 0 ? 'eager' : 'lazy'}
+                      decoding="async"
+                      draggable={false}
+                      onLoad={() => markReady(image.src)}
+                    />
+                  ) : (
+                    <span className="bh-merch-shot-empty" aria-hidden="true" />
+                  )}
+                </button>
+              )
+            })
+          ) : (
+            <div className="bh-merch-shot-empty" aria-hidden="true" />
+          )}
+        </div>
         {count ? (
-          <button type="button" className="bh-merch-fs" onClick={() => setOpen(true)} aria-label={labels.fullscreen || 'Fullscreen'}>
-            <span aria-hidden="true">⛶</span>
-          </button>
+          <>
+            <p className="bh-merch-counter" aria-live="polite">
+              <span dir="ltr">
+                {active + 1}/{count}
+              </span>
+            </p>
+            <button type="button" className="bh-merch-fs" onClick={() => openAt(active)} aria-label={labels.fullscreen || 'Fullscreen'}>
+              <span aria-hidden="true">⛶</span>
+            </button>
+          </>
         ) : null}
       </div>
 
       {count > 1 ? (
-        <div className="bh-merch-thumbs" role="list">
+        <div className="bh-merch-thumbs" role="list" ref={thumbsRef}>
           {images.map((image, index) => (
             <button
-              key={image.src}
+              key={`thumb-${image.src}-${index}`}
               type="button"
+              role="listitem"
+              data-thumb={index}
               className={`bh-merch-thumb${index === active ? ' is-active' : ''}`}
               onClick={() => select(index)}
               aria-label={`${labels.image || 'Image'} ${index + 1}`}
               aria-current={index === active ? 'true' : undefined}
             >
-              <img src={image.src} alt="" loading="lazy" decoding="async" width="240" height="240" />
+              <img src={image.src} alt="" loading="lazy" decoding="async" width="96" height="120" />
             </button>
           ))}
         </div>
@@ -171,51 +314,51 @@ export const ProductGallery = ({ images = [], title = '', labels = {} }) => {
 
       {open && current
         ? createPortal(
-        <div className="bh-merch-lightbox is-pro" role="dialog" aria-modal="true" aria-label={labels.fullscreen || 'Fullscreen'}>
-          <div className="bh-merch-lightbox-bar">
-            <span>
-              {active + 1} / {count}
-            </span>
-            <div className="bh-merch-lightbox-tools">
-              <button type="button" onClick={() => setScale((value) => clamp(value - 0.25, 1, 4))} aria-label={labels.zoomOut || 'Zoom out'}>
-                −
+            <div className="bh-merch-lightbox is-pro" role="dialog" aria-modal="true" aria-label={labels.fullscreen || 'Fullscreen'}>
+              <div className="bh-merch-lightbox-bar">
+                <span dir="ltr">
+                  {active + 1} / {count}
+                </span>
+                <div className="bh-merch-lightbox-tools">
+                  <button type="button" onClick={() => setScale((value) => clamp(value - 0.25, 1, 4))} aria-label={labels.zoomOut || 'Zoom out'}>
+                    −
+                  </button>
+                  <button type="button" onClick={() => setScale(1)} aria-label={labels.resetZoom || 'Reset'}>
+                    {Math.round(scale * 100)}%
+                  </button>
+                  <button type="button" onClick={() => setScale((value) => clamp(value + 0.25, 1, 4))} aria-label={labels.zoomIn || 'Zoom in'}>
+                    +
+                  </button>
+                  <button type="button" onClick={() => setOpen(false)} aria-label={labels.close || 'Close'}>
+                    ×
+                  </button>
+                </div>
+              </div>
+              <button type="button" className="bh-merch-lightbox-nav is-prev" onClick={() => go(-1)} aria-label={labels.prev || 'Previous'} disabled={count < 2}>
+                ‹
               </button>
-              <button type="button" onClick={() => setScale(1)} aria-label={labels.resetZoom || 'Reset'}>
-                {Math.round(scale * 100)}%
+              <button type="button" className="bh-merch-lightbox-nav is-next" onClick={() => go(1)} aria-label={labels.next || 'Next'} disabled={count < 2}>
+                ›
               </button>
-              <button type="button" onClick={() => setScale((value) => clamp(value + 0.25, 1, 4))} aria-label={labels.zoomIn || 'Zoom in'}>
-                +
-              </button>
-              <button type="button" onClick={() => setOpen(false)} aria-label={labels.close || 'Close'}>
-                ×
-              </button>
-            </div>
-          </div>
-          <button type="button" className="bh-merch-lightbox-nav is-prev" onClick={() => go(-1)} aria-label={labels.prev || 'Previous'} disabled={count < 2}>
-            ‹
-          </button>
-          <button type="button" className="bh-merch-lightbox-nav is-next" onClick={() => go(1)} aria-label={labels.next || 'Next'} disabled={count < 2}>
-            ›
-          </button>
-          <div
-            className={`bh-merch-lightbox-stage${scale > 1 ? ' is-zoomed' : ''}`}
-            onWheel={onWheel}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onDoubleClick={() => setScale((value) => (value > 1 ? 1 : 2.2))}
-          >
-            <img
-              src={current.src}
-              alt={current.alt || title}
-              draggable={false}
-              style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }}
-            />
-          </div>
-        </div>,
-        document.body,
-      )
+              <div
+                className={`bh-merch-lightbox-stage${scale > 1 ? ' is-zoomed' : ''}`}
+                onWheel={onWheel}
+                onPointerDown={onLightboxPointerDown}
+                onPointerMove={onLightboxPointerMove}
+                onPointerUp={onLightboxPointerUp}
+                onPointerCancel={onLightboxPointerUp}
+                onDoubleClick={() => setScale((value) => (value > 1 ? 1 : 2.2))}
+              >
+                <img
+                  src={current.src}
+                  alt={current.alt || title}
+                  draggable={false}
+                  style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})` }}
+                />
+              </div>
+            </div>,
+            document.body,
+          )
         : null}
     </div>
   )

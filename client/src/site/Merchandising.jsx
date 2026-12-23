@@ -267,10 +267,10 @@ export const Merchandising = ({ slug = null }) => {
   const closeCart = useCallback(() => setCartOpen(false), [])
 
   return (
-    <div className="bh-merch">
+    <div className={`bh-merch${slug ? ' is-pdp' : ''}${cartOpen ? ' is-cart-open' : ''}`}>
       {slug ? <ProductPage slug={slug} onOpenCart={openCart} onSettings={onSettings} /> : <Catalog onSettings={onSettings} />}
       {count && !cartOpen ? (
-        <button type="button" className="bh-merch-cart-btn" onClick={openCart}>
+        <button type="button" className="bh-merch-cart-btn" onClick={openCart} aria-label={copy.openCart}>
           <span>{copy.cart}</span>
           <strong key={count}>{count}</strong>
         </button>

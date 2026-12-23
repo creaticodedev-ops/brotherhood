@@ -51,8 +51,11 @@ export const displayTitle = (title) => {
 
 export const formatShopPrice = (amount, locale = 'fr') => {
   const n = Math.round(Number(amount) || 0)
-  if (locale === 'ar') return `${n} د.م.`
-  return `${n} DH`
+  const grouped = new Intl.NumberFormat(locale === 'ar' ? 'ar-MA' : locale === 'en' ? 'en-MA' : 'fr-MA', {
+    maximumFractionDigits: 0,
+  }).format(n)
+  if (locale === 'ar') return `${grouped} د.م.`
+  return `${grouped} DH`
 }
 
 export const variantCaption = (attributes = {}) =>

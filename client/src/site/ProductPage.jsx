@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { publicUrl } from '../config/site'
 import { loadMerchProduct } from './merchApi'
-import { addToCart } from './merchCart'
+import { addToCart, cartCount, useMerchCart } from './merchCart'
 import { displayTitle, formatShopPrice, presentProduct } from './merchDisplay'
 import { ProductGallery } from './ProductGallery'
 import { A, useCopy, usePageMeta } from './ui'
@@ -57,6 +57,8 @@ const useInView = (active) => {
 export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
   const { pack, locale } = useCopy()
   const copy = pack.merch
+  const cart = useMerchCart()
+  const itemsInCart = cartCount(cart)
   const [state, setState] = useState({ loading: true, error: null, product: null, related: [], settings: null })
   const [selection, setSelection] = useState({})
   const [quantity, setQuantity] = useState(1)
@@ -250,9 +252,20 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
               </span>
               {compare && compare > price ? <s dir="ltr">{formatShopPrice(compare, locale)}</s> : null}
             </p>
-            {product.summary ? <p className="bh-merch-summary">{product.summary}</p> : null}
-
-            {(product.attributes || []).map((attr) => (
+            {(product.attributes || []).map((attr) => {
+              const options = attr.options || []
+              if (!options.length) {
+                if (attr.kind === 'color' && attr.name) {
+                  return (
+                    <div key={attr.id} className="bh-merch-field">
+                      <p className="bh-merch-label">{copy.colorLabel}</p>
+                      <p className="bh-merch-color-name">{attr.name}</p>
+                    </div>
+                  )
+                }
+                return null
+              }
+              return (
               <div key={attr.id} className="bh-merch-field">
                 <div className="bh-merch-field-head">
                   <p className="bh-merch-label">{attr.name}</p>
@@ -263,7 +276,7 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
                   ) : null}
                 </div>
                 <div className={attr.kind === 'color' ? 'bh-merch-swatches' : 'bh-merch-sizes'} role="listbox" aria-label={attr.name}>
-                  {(attr.options || []).map((opt) => {
+                  {options.map((opt) => {
                     const value = opt.value || opt.id
                     const active = selection[attr.id] === value
                     const enabled = optionAvailable(product, selection, attr.id, value)
@@ -298,42 +311,62 @@ export const ProductPage = ({ slug, onOpenCart, onSettings }) => {
                   })}
                 </div>
               </div>
-            ))}
+              )
+            })}
 
-            <div className="bh-merch-meta-row">
-              <p className="bh-merch-label">{copy.stockLabel}</p>
-              <p className={`bh-merch-stock${inStock ? '' : ' is-out'}`}>
-                <i aria-hidden="true" />
-                {inStock ? copy.inStock : copy.outOfStock}
-              </p>
+            <div className="bh-merch-buy-row">
+              <div className="bh-merch-meta-row">
+                <p className="bh-merch-label">{copy.stockLabel}</p>
+                <p className={`bh-merch-stock${inStock ? '' : ' is-out'}`}>
+                  <i aria-hidden="true" />
+                  {inStock ? copy.inStock : copy.outOfStock}
+                </p>
+              </div>
+
+              <div className="bh-merch-field">
+                <p className="bh-merch-label">{copy.quantity}</p>
+                <div className="bh-merch-qty" role="group" aria-label={copy.quantity}>
+                  <button type="button" aria-label={copy.decrease} onClick={() => setQuantity((n) => Math.max(1, n - 1))}>
+                    −
+                  </button>
+                  <span key={quantity} className="bh-merch-qty-value">
+                    {quantity}
+                  </span>
+                  <button type="button" aria-label={copy.increase} onClick={() => setQuantity((n) => Math.min(Math.max(1, maxStock), n + 1))} disabled={!inStock}>
+                    +
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div className="bh-merch-field">
-              <p className="bh-merch-label">{copy.quantity}</p>
-              <div className="bh-merch-qty" role="group" aria-label={copy.quantity}>
-                <button type="button" aria-label={copy.decrease} onClick={() => setQuantity((n) => Math.max(1, n - 1))}>
-                  −
-                </button>
-                <span key={quantity} className="bh-merch-qty-value">
-                  {quantity}
+            {product.summary ? <p className="bh-merch-summary">{product.summary}</p> : null}
+
+            <div className="bh-merch-actions is-inline">
+              <button type="button" className="bh-merch-order" disabled={!inStock || state.settings?.orderingEnabled === false} onClick={order}>
+                <span>{added === true ? copy.added : state.settings?.orderingEnabled === false ? copy.orderingClosed : copy.order}</span>
+                <span aria-hidden="true">→</span>
+              </button>
+              <button type="button" className="bh-merch-share" onClick={share}>
+                <ShareIcon />
+                <span>{added === 'shared' ? copy.copied : copy.share}</span>
+              </button>
+            </div>
+
+            <div className={`bh-merch-sticky${itemsInCart ? ' has-cart' : ''}`}>
+              <div className="bh-merch-sticky-price">
+                <span key={`${price}-${quantity}`} dir="ltr">
+                  {formatShopPrice(price * quantity, locale)}
                 </span>
-                <button type="button" aria-label={copy.increase} onClick={() => setQuantity((n) => Math.min(Math.max(1, maxStock), n + 1))} disabled={!inStock}>
-                  +
-                </button>
+                {compare && compare > price ? <s dir="ltr">{formatShopPrice(compare * quantity, locale)}</s> : null}
               </div>
-            </div>
-
-            <div className="bh-merch-sticky">
-              <div className="bh-merch-actions">
-                <button type="button" className="bh-merch-order" disabled={!inStock || state.settings?.orderingEnabled === false} onClick={order}>
-                  <span>{added === true ? copy.added : state.settings?.orderingEnabled === false ? copy.orderingClosed : copy.order}</span>
-                  <span aria-hidden="true">→</span>
+              {itemsInCart ? (
+                <button type="button" className="bh-merch-sticky-cart" onClick={onOpenCart} aria-label={copy.openCart}>
+                  {itemsInCart}
                 </button>
-                <button type="button" className="bh-merch-share" onClick={share}>
-                  <ShareIcon />
-                  <span>{added === 'shared' ? copy.copied : copy.share}</span>
-                </button>
-              </div>
+              ) : null}
+              <button type="button" className="bh-merch-order" disabled={!inStock || state.settings?.orderingEnabled === false} onClick={order}>
+                <span>{added === true ? copy.added : state.settings?.orderingEnabled === false ? copy.orderingClosed : copy.order}</span>
+              </button>
             </div>
           </div>
 
